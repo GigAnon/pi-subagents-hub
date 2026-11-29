@@ -101,6 +101,8 @@ export interface NestedAgentManager {
     onSpawned?: (id: string) => void,
   ): Promise<{ id: string; record: AgentRecord }>;
   getRecord(id: string): AgentRecord | undefined;
+  /** Every record in memory; lets an id prefix find this parent's child. */
+  listAgents?(): AgentRecord[];
   waitForBackgroundChild?(parentAgentId: string, signal?: AbortSignal): Promise<boolean>;
   resume(id: string, prompt: string, signal?: AbortSignal, options?: {
     maxTurns?: number;
@@ -128,6 +130,37 @@ function textResult(text: string, isError = false) {
 
 function ownsRecord(record: AgentRecord | undefined, parentAgentId: string): record is AgentRecord {
   return record?.parentAgentId === parentAgentId;
+}
+
+/** Shortest id prefix a reference may use: the 8 hex digits the child's session name carries. */
+const MIN_ID_PREFIX = 8;
+
+/**
+ * This parent's child that `ref` names: its full id, else — among the parent's own
+ * children only — a unique id prefix of 8 or more characters. A model that copies
+ * a 17-character id can drop a character; that must not lose the child. Nested
+ * children have no handle or name, so the id is the only reference.
+ * `"ambiguous"` when a prefix fits several.
+ */
+function findOwnedChild(
+  manager: NestedAgentManager,
+  parentAgentId: string,
+  ref: string,
+): AgentRecord | "ambiguous" | undefined {
+  const exact = manager.getRecord(ref);
+  if (ownsRecord(exact, parentAgentId)) return exact;
+  const children = (manager.listAgents?.() ?? []).filter((record) => ownsRecord(record, parentAgentId));
+  if (ref.length < MIN_ID_PREFIX) return undefined;
+  const prefixed = children.filter((record) => record.id.startsWith(ref));
+  if (prefixed.length > 1) return "ambiguous";
+  return prefixed[0];
+}
+
+/** The error a tool returns when `ref` names no single child of this parent. */
+function unresolvedChild(found: "ambiguous" | undefined, ref: string, running = false): ReturnType<typeof textResult> {
+  return found === "ambiguous"
+    ? textResult(`"${ref}" matches several nested agents owned by this parent; use the full id from its \`Agent ID:\` line.`, true)
+    : textResult(`${running ? "Running nested" : "Nested"} agent not found or not owned by this parent: "${ref}".`, true);
 }
 
 /**
@@ -250,23 +283,22 @@ export function createNestedSubagentTools(context: NestedToolContext): ToolDefin
           description: "Defaults to false for nested spawns — the call blocks and returns the child's result inline. Set true to run in the background; you will receive a completion notification when it finishes (or can check with get_subagent_result).",
         }),
       ),
-      resume: Type.Optional(Type.String({ description: "Resume a nested agent owned by this parent, by the id reported on the `Agent ID:` line of its result." })),
+      resume: Type.Optional(Type.String({ description: "Resume a nested agent owned by this parent, by the id reported on the `Agent ID:` line of its result (a unique prefix of 8+ characters also works)." })),
       isolated: Type.Optional(Type.Boolean()),
       inherit_context: Type.Optional(Type.Boolean()),
       ...isolationParam(isWorktreeIsolationEnabled()),
     }),
     execute: async (_toolCallId, params, signal, _onUpdate, ctx) => {
       if (params.resume) {
-        const existing = context.manager.getRecord(params.resume);
-        if (!ownsRecord(existing, context.parentAgentId)) {
-          return textResult(`Nested agent not found or not owned by this parent: "${params.resume}".`, true);
-        }
+        const existing = findOwnedChild(context.manager, context.parentAgentId, params.resume);
+        if (existing === undefined || existing === "ambiguous") return unresolvedChild(existing, params.resume);
+        const resumeId = existing.id;
         // Frontmatter authoritative, as on the spawn path, then the call's
         // limit, the limit the child was spawned with, and the default. Resolved
         // here against THIS branch's registry: the manager's own fallback reads
         // the process-global one, so a same-named main-config agent could
         // otherwise impose its `max_turns` on a nested resume (#423).
-        const resumed = await whileWaiting(context, () => context.manager.resume(params.resume!, params.prompt, signal, {
+        const resumed = await whileWaiting(context, () => context.manager.resume(resumeId, params.prompt, signal, {
           maxTurns: resolveResumeTurnLimit(
             getAgentConfigIn(loadRegistry(), existing.type)?.maxTurns,
             params.max_turns,
@@ -285,7 +317,7 @@ export function createNestedSubagentTools(context: NestedToolContext): ToolDefin
         if (resumed) consumeTerminalResult(resumed);
         return resumed
           ? textResult(formatRecord(resumed, "inline"), resumed.status === "error")
-          : textResult(`Failed to resume nested agent "${params.resume}".`, true);
+          : textResult(`Failed to resume nested agent "${resumeId}".`, true);
       }
 
       if (context.depth >= context.maxSubagentDepth) {
@@ -460,10 +492,8 @@ export function createNestedSubagentTools(context: NestedToolContext): ToolDefin
     description: "Check or wait for a background nested agent owned by this parent.",
     parameters: getNestedResultSchema,
     execute: async (_toolCallId, params, signal) => {
-      const record = context.manager.getRecord(params.agent_id);
-      if (!ownsRecord(record, context.parentAgentId)) {
-        return textResult(`Nested agent not found or not owned by this parent: "${params.agent_id}".`, true);
-      }
+      const record = findOwnedChild(context.manager, context.parentAgentId, params.agent_id);
+      if (record === undefined || record === "ambiguous") return unresolvedChild(record, params.agent_id);
       // Terminal status may precede cleanup; wait before serving its final output.
       // Cancellation stops only this wait; the nested child keeps running and
       // stays unconsumed. Queued records have no promise until the manager starts
@@ -493,18 +523,18 @@ export function createNestedSubagentTools(context: NestedToolContext): ToolDefin
     description: "Send guidance to a running nested agent owned by this parent.",
     parameters: steerNestedSchema,
     execute: async (_toolCallId, params) => {
-      const record = context.manager.getRecord(params.agent_id);
-      if (!ownsRecord(record, context.parentAgentId) || record.status !== "running") {
-        return textResult(`Running nested agent not found or not owned by this parent: "${params.agent_id}".`, true);
+      const record = findOwnedChild(context.manager, context.parentAgentId, params.agent_id);
+      if (record === undefined || record === "ambiguous" || record.status !== "running") {
+        return unresolvedChild(record === "ambiguous" ? record : undefined, params.agent_id, true);
       }
       const res = await queueOrSteerAgent({ record, message: params.message });
       if ("error" in res) {
         return textResult(`Failed to steer nested agent: ${res.error}`, true);
       }
       if (res.queued) {
-        return textResult(`Steering message queued for nested agent ${params.agent_id}.`);
+        return textResult(`Steering message queued for nested agent ${record.id}.`);
       }
-      return textResult(`Steering message sent to nested agent ${params.agent_id}.`);
+      return textResult(`Steering message sent to nested agent ${record.id}.`);
     },
   });
 
