@@ -455,19 +455,31 @@ function orderCommittedToolResults(
 /**
  * Pi's compaction settings (`compaction` in settings.json, the model's `modelOverrides` entry first) for the durable
  * run, which otherwise compacts on pi-durable's own defaults (16384 reserved): `reserveTokens` is the room a reply
- * gets, and pi-ai's request cap leaves even less near the threshold. pi-durable's background compaction keeps its
- * default lead. Nothing (pi-durable's defaults) when the settings cannot be read.
+ * gets, and pi-ai's request cap leaves even less near the threshold. Background compaction is off unless
+ * `compaction.backgroundTokens` sets its lead (project settings over global): it summarizes while the run's own
+ * requests go on, which a single local inference server serves one at a time. Nothing (pi-durable's defaults) when
+ * the settings cannot be read.
  */
 function piCompactionFor(
   session: AgentSession,
   model: Parameters<AgentSession["settingsManager"]["getCompactionSettings"]>[0],
 ): { compaction?: CompactionSettings } {
+  let compaction: CompactionSettings;
   try {
     const { enabled, reserveTokens, keepRecentTokens } = session.settingsManager.getCompactionSettings(model);
-    return { compaction: { enabled, reserveTokens, keepRecentTokens } };
+    compaction = { enabled, reserveTokens, keepRecentTokens, backgroundTokens: 0 };
   } catch {
     return {};
   }
+  for (const read of [() => session.settingsManager.getGlobalSettings(), () => session.settingsManager.getProjectSettings()]) {
+    try {
+      const lead = (read().compaction as { backgroundTokens?: unknown } | undefined)?.backgroundTokens;
+      if (typeof lead === "number" && Number.isSafeInteger(lead) && lead >= 0) compaction.backgroundTokens = lead;
+    } catch {
+      // Unreadable settings keep background compaction off.
+    }
+  }
+  return { compaction };
 }
 
 /** A durable history entry and the Pi entry its first message came from, when known. */
