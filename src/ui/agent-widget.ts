@@ -103,6 +103,13 @@ export interface AgentDetails {
   cost?: number;
   agentId?: string;
   error?: string;
+  /**
+   * The pi session the agent runs in, once it has one — while it runs and in its
+   * result — so a client can link the call to that session and nest it under the
+   * caller's (as opencode's task tool reports its child session).
+   */
+  childSessionId?: string;
+  childSessionFile?: string;
 }
 
 // ---- Formatting helpers ----
