@@ -9,6 +9,10 @@ check the entries below for behaviour changes.
 
 ## [Unreleased]
 
+### Added
+
+- **A subagent's pi session records its agent's name as an `active_agent` entry.** Extensions that scope policy per agent read it: pi-permission-system takes the newest `active_agent` entry, else an `<active_agent>` tag in the system prompt. The tag is in the child session's prompt, but the hub announces the session with a synthetic `before_agent_start` whose prompt pi renders without it, so an agent's `permission:` frontmatter was not loaded when a tool call was gated; the parent's policy decided.
+
 ## [2026.12.241] - 2026-12-24
 
 ### Added

@@ -234,6 +234,12 @@ async function createDurableRegistryAndSession(params: CreateSessionParams): Pro
   session.setSessionName(
     options.agentId ? `${baseSessionName}#${options.agentId.slice(0, 8)}` : baseSessionName,
   );
+  // The agent's name as a session entry, for extensions that scope policy per agent
+  // (pi-permission-system reads the newest `active_agent` entry, else an <active_agent>
+  // tag in the system prompt). The tag is in this session's prompt, but the synthetic
+  // `emitBeforeAgentStart` below passes only `{ cwd }`, so pi renders that event's
+  // prompt without it; the entry is what names the agent to such a handler.
+  sessionManager.appendCustomEntry?.("active_agent", { name: baseSessionName });
 
   // A child extension's `ctx.abort()` reads the handler installed for this
   // session. During setup it records the abort so runAgent fails the run before
