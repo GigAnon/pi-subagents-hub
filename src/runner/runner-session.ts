@@ -194,6 +194,11 @@ async function createDurableRegistryAndSession(params: CreateSessionParams): Pro
   session.setSessionName(
     options.agentId ? `${baseSessionName}#${options.agentId.slice(0, 8)}` : baseSessionName,
   );
+  // The agent's name as a session entry, for extensions that scope policy per agent
+  // (pi-permission-system reads the newest `active_agent` entry, else an <active_agent>
+  // tag in the session's system prompt). The durable engine runs the prompt, so the
+  // tag never reaches this pi session; the entry is what names the agent there.
+  sessionManager.appendCustomEntry?.("active_agent", { name: baseSessionName });
 
   let requiredBindingError: Error | undefined;
   await session.bindExtensions({

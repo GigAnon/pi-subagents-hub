@@ -547,6 +547,18 @@ describe("agent-runner final output capture", () => {
 
     expect(session.setSessionName).toHaveBeenCalledWith("Explore#a1b2c3d4");
   });
+
+  it("records the agent's name as an active_agent entry in its own session", async () => {
+    const { session } = createSession("NAMED");
+    createAgentSession.mockResolvedValue({ session });
+    const appendCustomEntry = vi.fn();
+    sessionManagerCreate.mockReturnValueOnce({ kind: "persistent-session-manager", appendCustomEntry } as never);
+
+    await runAgent(ctx, "Explore", "go", { pi, agentId: "a1b2c3d4e5f6" });
+
+    expect(appendCustomEntry).toHaveBeenCalledWith("active_agent", { name: "Explore" });
+    expect(appendCustomEntry.mock.invocationCallOrder[0]).toBeLessThan(session.bindExtensions.mock.invocationCallOrder[0]);
+  });
 });
 
 // #144 — a failed FINAL assistant turn (stopReason "error") must surface as

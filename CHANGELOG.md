@@ -9,6 +9,10 @@ check the entries below for behaviour changes.
 
 ## [Unreleased]
 
+### Added
+
+- **A subagent's pi session records its agent's name as an `active_agent` entry.** Extensions that scope policy per agent read it — pi-permission-system takes the newest `active_agent` entry, else an `<active_agent>` tag in the session's system prompt. The durable engine runs the prompt, so that tag never reached the child's pi session and an agent's `permission:` frontmatter was not applied; the parent's policy decided.
+
 ### Changed
 
 - **BREAKING: pi 1.6.1 or newer is required.** The peer dependency floor for the pi host packages (`pi-coding-agent`, `pi-agent-core`, `pi-ai`, `pi-tui`) rises from `>=1.6.0` to `>=1.6.1`, and `@earendil-works/pi-durable` and `chord` move to `^1.6.1`, matching the API baseline the extension now compiles against — pi-durable 1.6.1's tagged `ToolPark`. Upgrade pi to 1.6.1 or newer; npm flags an older pi at install time. The CI floor job pins the family at 1.6.1 so the advertised minimum stays an executable promise.
