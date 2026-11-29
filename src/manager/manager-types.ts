@@ -48,6 +48,12 @@ export const DEFAULT_MAX_CONCURRENT_FOREGROUND = 0;
  */
 export const DEFAULT_MAX_CONCURRENT_NESTED = 10;
 
+/** Default minutes a finished, read record is kept before eviction (`evictAfterMinutes`). */
+export const DEFAULT_EVICT_AFTER_MINUTES = 10;
+
+/** Default seconds a finished agent stays in the fleet bar (`fleetLingerSeconds`). */
+export const DEFAULT_FLEET_LINGER_SECONDS = 4;
+
 /** How many evicted agents stay addressable by name. */
 export const MAX_TOMBSTONES = 100;
 

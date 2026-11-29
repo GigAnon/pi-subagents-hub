@@ -94,11 +94,12 @@ function makeRecord(over: Partial<AgentRecord> = {}): AgentRecord {
 }
 
 /** Fake manager exposing only what FleetList touches. */
-function fakeManager(agents: AgentRecord[]): AgentManager {
+function fakeManager(agents: AgentRecord[], lingerMs = 4000): AgentManager {
   return {
     listAgents: () => agents,
     abort: () => true,
     steer: vi.fn(() => true),
+    fleetLingerMs: () => lingerMs,
   } as unknown as AgentManager;
 }
 
@@ -787,7 +788,7 @@ describe("FleetList navigation", () => {
     try {
       const agents = [makeRecord({ id: "a1" })];
       const listAgents = vi.fn(() => agents);
-      const manager = { listAgents, abort: () => true } as unknown as AgentManager;
+      const manager = { listAgents, abort: () => true, fleetLingerMs: () => 4000 } as unknown as AgentManager;
       const fleet = new FleetList(manager, new Map());
       fleet.setUICtx({
         setWidget: () => {}, onTerminalInput: () => () => {}, getEditorText: () => "",
@@ -1085,6 +1086,73 @@ describe("FleetList overlay lifecycle", () => {
     // would otherwise have dropped it a minute ago), even though the hub
     // holds the bar itself off screen.
     expect(h.fleet.hasRows()).toBe(true);
+  });
+
+  it("keeps a finished agent for the manager's fleet linger, unbounded when it says so", () => {
+    const minuteOld = () => [makeRecord({ id: "m", description: "minute old", status: "completed", completedAt: Date.now() - 60_000 })];
+    const rows = (lingerMs: number) => {
+      const fleet = new FleetList(fakeManager(minuteOld(), lingerMs), new Map());
+      return fleet.hasRows();
+    };
+    expect(rows(4000)).toBe(false);
+    expect(rows(120_000)).toBe(true);
+    expect(rows(Number.POSITIVE_INFINITY)).toBe(true);
+  });
+
+  it("refreshes every 200 ms while an agent runs, every 30 s when only finished ones are listed", () => {
+    vi.useFakeTimers();
+    try {
+      const agents = [makeRecord({ id: "a1", status: "running" })];
+      const listAgents = vi.fn(() => agents);
+      const manager = { listAgents, abort: () => true, fleetLingerMs: () => Number.POSITIVE_INFINITY } as unknown as AgentManager;
+      const fleet = new FleetList(manager, new Map());
+      fleet.setUICtx({
+        setWidget: () => {}, onTerminalInput: () => () => {}, getEditorText: () => "",
+        notify: () => {}, custom: (() => new Promise<undefined>(() => {})) as FleetUICtx["custom"],
+      });
+      fleet.update();
+      const ticks = (ms: number) => {
+        const before = listAgents.mock.calls.length;
+        vi.advanceTimersByTime(ms);
+        return listAgents.mock.calls.length > before;
+      };
+      expect(ticks(250)).toBe(true);
+
+      agents[0] = makeRecord({ id: "a1", status: "completed", completedAt: Date.now() });
+      fleet.onAgentFinished("a1");
+      expect(ticks(1000)).toBe(false);
+      expect(ticks(30_000)).toBe(true);
+
+      agents.push(makeRecord({ id: "a2", status: "running" }));
+      fleet.ensureTimer();
+      expect(ticks(250)).toBe(true);
+      fleet.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops a finished agent when its linger runs out, though nothing else runs", () => {
+    vi.useFakeTimers();
+    try {
+      for (const lingerMs of [4000, 90_000]) {
+        const agents = [makeRecord({ id: "a1", status: "completed", completedAt: Date.now() })];
+        const fleet = new FleetList(fakeManager(agents, lingerMs), new Map());
+        const setWidget = vi.fn();
+        fleet.setUICtx({
+          setWidget, onTerminalInput: () => () => {}, getEditorText: () => "",
+          notify: () => {}, custom: (() => new Promise<undefined>(() => {})) as FleetUICtx["custom"],
+        });
+        fleet.update();
+        vi.advanceTimersByTime(lingerMs - 500);
+        expect(setWidget).not.toHaveBeenCalledWith("fleet", undefined);
+        vi.advanceTimersByTime(1000);
+        expect(setWidget).toHaveBeenLastCalledWith("fleet", undefined);
+        fleet.dispose();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("lingers a finished agent in the list, then drops it after the window", () => {

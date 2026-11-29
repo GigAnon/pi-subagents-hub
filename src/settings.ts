@@ -59,6 +59,18 @@ export interface SubagentsSettings {
    * `0` = no limit, the default. `10` matches Claude Code's ceiling.
    */
   headlessWaitMinutes?: number;
+  /**
+   * How long, in minutes, a finished agent whose result was read keeps its
+   * record — listed in the Agent Hub and `/agents`, addressable without a
+   * revive — before it is evicted. `0` = until `/new` or the session ends.
+   * Defaults to 10. An evicted agent with a saved session still revives.
+   */
+  evictAfterMinutes?: number;
+  /**
+   * How long, in seconds, a finished agent stays in the fleet bar under the
+   * prompt. `0` = until its record is evicted. Defaults to 4.
+   */
+  fleetLingerSeconds?: number;
   defaultJoinMode?: JoinMode;
   /**
    * Whether a top-level `Agent` spawn that doesn't say runs detached.
@@ -448,6 +460,8 @@ export interface SettingsAppliers {
   setDefaultMaxTurns: (n: number) => void;
   setGraceTurns: (n: number) => void;
   setHeadlessWaitMinutes: (n: number) => void;
+  setEvictAfterMinutes: (minutes: number) => void;
+  setFleetLingerSeconds: (seconds: number) => void;
   setDefaultJoinMode: (mode: JoinMode) => void;
   setBackgroundByDefault: (b: boolean) => void;
   setSchedulingEnabled: (b: boolean) => void;
@@ -501,6 +515,8 @@ const GRACE_TURNS_CEILING = 1_000;
 const SUBAGENT_DEPTH_CEILING = 16;
 /** Upper bound for `headlessWaitMinutes`: one day. */
 export const MAX_HEADLESS_WAIT_MINUTES = 24 * 60;
+/** Upper bound for `evictAfterMinutes`, and (in seconds) `fleetLingerSeconds`: 30 days. */
+export const MAX_RETENTION_MINUTES = 30 * 24 * 60;
 
 /**
  * Normalize a package gate: a boolean passes through, an array is trimmed to its
@@ -568,6 +584,8 @@ function sanitize(raw: unknown): SubagentsFileSettings {
   assignInteger(out, r, "defaultMaxTurns", 0, MAX_TURNS_CEILING);
   assignInteger(out, r, "graceTurns", 1, GRACE_TURNS_CEILING);
   assignInteger(out, r, "headlessWaitMinutes", 0, MAX_HEADLESS_WAIT_MINUTES);
+  assignInteger(out, r, "evictAfterMinutes", 0, MAX_RETENTION_MINUTES);
+  assignInteger(out, r, "fleetLingerSeconds", 0, MAX_RETENTION_MINUTES * 60);
   assignInteger(out, r, "maxSubagentDepth", 0, SUBAGENT_DEPTH_CEILING);
   assignInteger(out, r, "worktreeTimeoutSeconds", MIN_WORKTREE_TIMEOUT_SECONDS, MAX_WORKTREE_TIMEOUT_SECONDS);
   const defaultJoinMode = oneOf<JoinMode>(r.defaultJoinMode, VALID_JOIN_MODES);
@@ -760,6 +778,8 @@ export function applySettings(s: SubagentsSettings, appliers: SettingsAppliers):
   if (typeof s.defaultMaxTurns === "number") appliers.setDefaultMaxTurns(s.defaultMaxTurns);
   if (typeof s.graceTurns === "number") appliers.setGraceTurns(s.graceTurns);
   if (typeof s.headlessWaitMinutes === "number") appliers.setHeadlessWaitMinutes(s.headlessWaitMinutes);
+  if (typeof s.evictAfterMinutes === "number") appliers.setEvictAfterMinutes(s.evictAfterMinutes);
+  if (typeof s.fleetLingerSeconds === "number") appliers.setFleetLingerSeconds(s.fleetLingerSeconds);
   if (typeof s.maxSubagentDepth === "number") appliers.setMaxSubagentDepth(s.maxSubagentDepth);
   if (typeof s.fallbackSubagent === "string") appliers.setFallbackSubagent(s.fallbackSubagent);
   if (s.defaultJoinMode) appliers.setDefaultJoinMode(s.defaultJoinMode);

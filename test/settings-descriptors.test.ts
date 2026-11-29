@@ -23,6 +23,10 @@ function makeMockDeps(): SettingsMenuDeps {
       setMaxConcurrentForeground: vi.fn(),
       getMaxConcurrentNested: vi.fn(() => 10),
       setMaxConcurrentNested: vi.fn(),
+      getEvictAfterMinutes: vi.fn(() => 10),
+      setEvictAfterMinutes: vi.fn(),
+      getFleetLingerSeconds: vi.fn(() => 4),
+      setFleetLingerSeconds: vi.fn(),
     } as any,
     scheduler: { stop: vi.fn() } as any,
     startScheduler: vi.fn(),
@@ -92,7 +96,7 @@ describe("settings-descriptors", () => {
   });
 
   it("defines complete and unique descriptors", () => {
-    expect(SETTINGS_DESCRIPTORS.length).toBe(33);
+    expect(SETTINGS_DESCRIPTORS.length).toBe(35);
     expect(SETTINGS_DESCRIPTORS_BY_ID.size).toBe(SETTINGS_DESCRIPTORS.length);
 
     const ids = new Set<string>();
@@ -125,6 +129,26 @@ describe("settings-descriptors", () => {
       expect.stringContaining("Max background concurrency set to 8"),
       expect.any(String),
     );
+  });
+
+  it("applies the retention settings, 0 included, and refuses values past 30 days", () => {
+    const deps = makeMockDeps();
+    const ctx = makeMockCtx();
+    const evict = SETTINGS_DESCRIPTORS_BY_ID.get("evictAfterMinutes")!;
+    const linger = SETTINGS_DESCRIPTORS_BY_ID.get("fleetLingerSeconds")!;
+    expect(evict.getCurrent(deps)).toBe("10");
+    expect(linger.getCurrent(deps)).toBe("4");
+
+    evict.apply("0", ctx, deps);
+    expect(deps.manager.setEvictAfterMinutes).toHaveBeenCalledWith(0);
+    expect(ctx.ui.notify).toHaveBeenCalledWith(expect.stringContaining("kept until /new"), expect.any(String));
+    linger.apply("3600", ctx, deps);
+    expect(deps.manager.setFleetLingerSeconds).toHaveBeenCalledWith(3600);
+
+    vi.mocked(deps.manager.setEvictAfterMinutes).mockClear();
+    evict.apply("43201", ctx, deps);
+    expect(deps.manager.setEvictAfterMinutes).not.toHaveBeenCalled();
+    expect(ctx.ui.notify).toHaveBeenLastCalledWith(expect.stringContaining("0-43200"), "warning");
   });
 
   it("applies backgroundByDefault setting change", () => {

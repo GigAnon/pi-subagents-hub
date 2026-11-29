@@ -12,6 +12,7 @@ check the entries below for behaviour changes.
 ### Added
 
 - **A subagent's pi session records its agent's name as an `active_agent` entry.** Extensions that scope policy per agent read it: pi-permission-system takes the newest `active_agent` entry, else an `<active_agent>` tag in the system prompt. The tag is in the child session's prompt, but the hub announces the session with a synthetic `before_agent_start` whose prompt pi renders without it, so an agent's `permission:` frontmatter was not loaded when a tool call was gated; the parent's policy decided.
+- **How long finished agents stay is configurable.** Two `subagents.json` settings, also in `/agents → Settings`: `evictAfterMinutes` (default `10`, the sweep's former hard-coded window; `0` keeps finished agents until `/new` or the session ends) is how long a finished agent whose result was read keeps its record — listed in the Agent Hub and `/agents` — before it is evicted (one with a saved session still revives); `fleetLingerSeconds` (default `4`; `0` = until the record is evicted) is how long it stays in the fleet bar under the prompt. While only finished agents are listed, the fleet bar refreshes every 30 s instead of every 200 ms, except in the last 30 s of an agent's linger.
 
 ### Changed
 

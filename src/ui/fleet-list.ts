@@ -24,13 +24,19 @@ import { openAgentHub } from "./agent-hub.js";
 import { buildAgentHierarchy } from "./agent-tree.js";
 import { type AgentActivity, buildInvocationTags, formatCost, formatFleetTokens, type Theme } from "./agent-widget.js";
 import { type ViewerBackgroundAction } from "./conversation-viewer.js";
-import { FINISHED_LINGER_MS, TICK_MS, visibleWorkflows } from "./hub/hub-types.js";
+import { TICK_MS, visibleWorkflows } from "./hub/hub-types.js";
 import type { WorkflowDialogSource } from "./workflow-view.js";
 
 /** Widget key for the below-editor fleet list. */
 const FLEET_KEY = "fleet";
 /** Max agent rows shown at once; extras collapse into a "↓ N more" indicator. */
 const MAX_AGENT_ROWS = 10;
+/**
+ * Re-render cadence while nothing runs: finished agents can stay listed for
+ * hours (`fleetLingerSeconds`) and their rows do not change, so the bar only
+ * needs to notice a linger coming to its end.
+ */
+const IDLE_TICK_MS = 30_000;
 
 // Fleet-row token formatter lives in agent-widget (shared with the agent hub);
 // re-exported here for the established import path.
@@ -156,6 +162,8 @@ export class FleetList {
   private inputUnsub: (() => void) | undefined;
   private widgetRegistered = false;
   private timer: ReturnType<typeof setInterval> | undefined;
+  /** The cadence `timer` runs at: `TICK_MS` while anything runs, else `IDLE_TICK_MS`. */
+  private timerTick = TICK_MS;
 
   private enabled = true;
   /** Whether arrow keys currently navigate the list (vs. flow to the editor). */
@@ -264,8 +272,20 @@ export class FleetList {
   }
 
   /** Ensure the re-render timer is running (called when an agent spawns). */
-  ensureTimer(): void {
-    if (!this.timer) this.timer = setInterval(() => this.update(), TICK_MS);
+  ensureTimer(agents: readonly AgentRecord[] = this.manager.listAgents()): void {
+    const now = Date.now();
+    // A row about to drop counts as busy, so it leaves on time. Settled workflow
+    // runs are listed only for their few seconds of linger.
+    const busy = agents.some(a => {
+      if (a.status === "running" || a.status === "queued") return true;
+      const left = a.completedAt == null ? 0 : a.completedAt + this.manager.fleetLingerMs() - now;
+      return left > 0 && left <= IDLE_TICK_MS;
+    }) || this.workflows().some(run => run.status !== "paused");
+    const tick = busy ? TICK_MS : IDLE_TICK_MS;
+    if (this.timer && this.timerTick === tick) return;
+    if (this.timer) clearInterval(this.timer);
+    this.timerTick = tick;
+    this.timer = setInterval(() => this.update(), tick);
   }
 
   /**
@@ -309,7 +329,8 @@ export class FleetList {
     if (!this.ui) return;
 
     // Detect added or removed items to auto-expand the fleet view if previously dismissed.
-    const roster = this.roster();
+    const agents = this.manager.listAgents();
+    const roster = this.roster(agents);
     const currentRosterKeys = new Set(
       roster.map(rosterEntryKey).filter((k): k is string => k != null),
     );
@@ -380,7 +401,7 @@ export class FleetList {
     }
 
     // Keep stats ticking whenever the list is shown (e.g. after a re-enable).
-    this.ensureTimer();
+    this.ensureTimer(agents);
 
     if (!this.widgetRegistered) {
       this.ui.setWidget(FLEET_KEY, (tui, theme) => {
@@ -413,9 +434,8 @@ export class FleetList {
    * Top-level agents appear at depth 0. Nested subagents (child agents spawned by a parent)
    * appear indented under their parent with tree branches (`├─ ` / `└─ `).
    */
-  private agentRosterEntries(): AgentEntry[] {
+  private agentRosterEntries(all: AgentRecord[]): AgentEntry[] {
     const now = Date.now();
-    const all = this.manager.listAgents();
     // The viewed agent stays listed, and a nested one needs its ancestors to
     // hang from: they settle together (a parent stops its children), so the
     // parent would otherwise drop out first and take the viewed row with it.
@@ -428,7 +448,7 @@ export class FleetList {
       !a.workflowId && a.session && (
         a.status === "running" || a.status === "queued" || a.status === "paused"
         || pinned.has(a.id)
-        || (a.completedAt != null && now - a.completedAt < FINISHED_LINGER_MS)
+        || (a.completedAt != null && now - a.completedAt < this.manager.fleetLingerMs())
       )
     );
 
@@ -498,11 +518,11 @@ export class FleetList {
    * most of the agents under it, so listing the container first is what makes
    * the list read as a hierarchy rather than a shuffle.
    */
-  private roster(): FleetEntry[] {
+  private roster(agents: AgentRecord[] = this.manager.listAgents()): FleetEntry[] {
     return [
       { kind: "main" },
       ...this.workflows().map(workflow => ({ kind: "workflow" as const, workflow })),
-      ...this.agentRosterEntries(),
+      ...this.agentRosterEntries(agents),
     ];
   }
 

@@ -22,6 +22,7 @@ import {
   applySettings,
   loadRequiredExtensionPaths,
   loadSettings,
+  MAX_RETENTION_MINUTES,
   persistToastFor,
   type SettingsAppliers,
   saveAndEmitChanged,
@@ -372,6 +373,23 @@ describe("settings persistence", () => {
       writeGlobal({ worktreeTimeoutSeconds: value });
       expect(loadSettings(projectDir)).toEqual({});
     }
+  });
+
+  it("round-trips evictAfterMinutes and fleetLingerSeconds, 0 included; drops out-of-range values", () => {
+    saveSettings({ evictAfterMinutes: 0, fleetLingerSeconds: 0 }, projectDir);
+    expect(loadSettings(projectDir)).toEqual({ evictAfterMinutes: 0, fleetLingerSeconds: 0 });
+    saveSettings({ evictAfterMinutes: MAX_RETENTION_MINUTES, fleetLingerSeconds: MAX_RETENTION_MINUTES * 60 }, projectDir);
+    expect(loadSettings(projectDir)).toEqual({
+      evictAfterMinutes: MAX_RETENTION_MINUTES,
+      fleetLingerSeconds: MAX_RETENTION_MINUTES * 60,
+    });
+    for (const value of [-1, 2.5, "10", MAX_RETENTION_MINUTES * 60 + 1] as unknown[]) {
+      writeGlobal({ evictAfterMinutes: value, fleetLingerSeconds: value } as any);
+      expect(loadSettings(projectDir)).toEqual({});
+    }
+    // Each has its own ceiling: past 30 days in minutes is still within it in seconds.
+    writeGlobal({ evictAfterMinutes: MAX_RETENTION_MINUTES + 1, fleetLingerSeconds: MAX_RETENTION_MINUTES + 1 });
+    expect(loadSettings(projectDir)).toEqual({ fleetLingerSeconds: MAX_RETENTION_MINUTES + 1 });
   });
 
   it("round-trips reportUsage and showCost; drops non-boolean", () => {
@@ -774,7 +792,21 @@ describe("settings persistence", () => {
         setViewerStyle: vi.fn(),
         setSessionLayout: vi.fn(),
         setAgentToolExposure: vi.fn(),
+        setEvictAfterMinutes: vi.fn(),
+        setFleetLingerSeconds: vi.fn(),
       };
+    });
+
+    it("applies evictAfterMinutes and fleetLingerSeconds, including an explicit 0", () => {
+      applySettings({ evictAfterMinutes: 0, fleetLingerSeconds: 0 }, appliers);
+      expect(appliers.setEvictAfterMinutes).toHaveBeenCalledWith(0);
+      expect(appliers.setFleetLingerSeconds).toHaveBeenCalledWith(0);
+
+      vi.mocked(appliers.setEvictAfterMinutes).mockClear();
+      vi.mocked(appliers.setFleetLingerSeconds).mockClear();
+      applySettings({}, appliers);
+      expect(appliers.setEvictAfterMinutes).not.toHaveBeenCalled();
+      expect(appliers.setFleetLingerSeconds).not.toHaveBeenCalled();
     });
 
     // 0 is a real value here, so `if (s.x)` truthiness would silently skip it.

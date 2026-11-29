@@ -491,6 +491,8 @@ export default function (pi: ExtensionAPI) {
     setDefaultMaxTurns,
     setGraceTurns,
     setHeadlessWaitMinutes,
+    setEvictAfterMinutes: (minutes) => manager.setEvictAfterMinutes(minutes),
+    setFleetLingerSeconds: (seconds) => manager.setFleetLingerSeconds(seconds),
     setDefaultJoinMode,
     setBackgroundByDefault,
     setSchedulingEnabled,
