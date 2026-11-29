@@ -18,6 +18,8 @@ import {
   cleanupRecordOutput,
   countToolUse,
   createPauseGate,
+  DEFAULT_EVICT_AFTER_MINUTES,
+  DEFAULT_FLEET_LINGER_SECONDS,
   DEFAULT_MAX_CONCURRENT,
   DEFAULT_MAX_CONCURRENT_NESTED,
   externallyHalted,
@@ -75,6 +77,8 @@ export class AgentManager {
    */
   private unsettled = new Set<Promise<unknown>>();
   private maxConcurrentNested = DEFAULT_MAX_CONCURRENT_NESTED;
+  private evictAfterMinutes = DEFAULT_EVICT_AFTER_MINUTES;
+  private fleetLingerSeconds = DEFAULT_FLEET_LINGER_SECONDS;
 
   get runningBackground(): number {
     return this.pool.runningBackground;
@@ -139,6 +143,29 @@ export class AgentManager {
 
   getMaxConcurrentNested(): number {
     return this.maxConcurrentNested;
+  }
+
+  /** Minutes a finished, read record is kept before eviction (0 = until `/new`). */
+  setEvictAfterMinutes(minutes: number) {
+    this.evictAfterMinutes = Math.max(0, minutes);
+  }
+
+  getEvictAfterMinutes(): number {
+    return this.evictAfterMinutes;
+  }
+
+  /** Seconds a finished agent stays in the fleet bar (0 = until its record is evicted). */
+  setFleetLingerSeconds(seconds: number) {
+    this.fleetLingerSeconds = Math.max(0, seconds);
+  }
+
+  getFleetLingerSeconds(): number {
+    return this.fleetLingerSeconds;
+  }
+
+  /** How long a finished agent stays in the fleet bar, in ms; `Infinity` until its record is evicted. */
+  fleetLingerMs(): number {
+    return this.fleetLingerSeconds > 0 ? this.fleetLingerSeconds * 1000 : Number.POSITIVE_INFINITY;
   }
 
   /**
@@ -852,7 +879,8 @@ export class AgentManager {
   }
 
   private cleanup() {
-    const cutoff = Date.now() - 10 * 60_000;
+    if (this.evictAfterMinutes === 0) return;
+    const cutoff = Date.now() - this.evictAfterMinutes * 60_000;
     for (const [id, record] of this.registry.agents) {
       if (record.status === "running" || record.status === "queued" || record.status === "paused") continue;
       if ((record.completedAt ?? 0) >= cutoff) continue;
@@ -871,7 +899,7 @@ export class AgentManager {
   /**
    * Called on session start/switch so tasks from a prior session don't persist.
    * Pass skipUnconsumed=true to preserve records the LLM hasn't read yet
-   * (resultConsumed=false); the 10-minute cleanup timer evicts them once read.
+   * (resultConsumed=false); the cleanup timer (`evictAfterMinutes`) evicts them once read.
    * A nested child is spared only while its parent stays: the parent is its
    * only reader, and nothing marks it consumed when the parent collects it.
    */

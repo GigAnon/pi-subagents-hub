@@ -35,6 +35,7 @@ import {
 import type { SubagentScheduler } from "../schedule.js";
 import {
   MAX_HEADLESS_WAIT_MINUTES,
+  MAX_RETENTION_MINUTES,
   type SubagentsSettings,
   saveAndEmitChanged,
   type ToolDescriptionMode,
@@ -133,6 +134,8 @@ export function snapshotSettings(deps: SettingsMenuDeps) {
     defaultMaxTurns: getDefaultMaxTurns() ?? 0,
     graceTurns: getGraceTurns(),
     headlessWaitMinutes: getHeadlessWaitMinutes(),
+    evictAfterMinutes: deps.manager.getEvictAfterMinutes(),
+    fleetLingerSeconds: deps.manager.getFleetLingerSeconds(),
     defaultJoinMode: deps.getDefaultJoinMode(),
     backgroundByDefault: deps.getBackgroundByDefault(),
     schedulingEnabled: deps.isSchedulingEnabled(),
@@ -315,6 +318,48 @@ export const SETTINGS_DESCRIPTORS: readonly SettingDescriptor[] = [
         );
       } else {
         ctx.ui.notify(`Headless wait must be 0-${MAX_HEADLESS_WAIT_MINUTES} minutes`, "warning");
+      }
+    },
+  },
+  {
+    id: "evictAfterMinutes",
+    label: "Keep finished agents (min)",
+    description: `Minutes a finished agent whose result was read stays listed in the hub and /agents before it is evicted (0 = until /new, max ${MAX_RETENTION_MINUTES}; one with a saved session still revives; Enter to type)`,
+    isNumeric: true,
+    numericPromptLabel: `Keep finished agents (0-${MAX_RETENTION_MINUTES} minutes, 0 = until /new)`,
+    getCurrent: (deps) => String(deps.manager.getEvictAfterMinutes()),
+    apply: (value, ctx, deps) => {
+      const n = parseInt(value, 10);
+      if (n >= 0 && n <= MAX_RETENTION_MINUTES) {
+        deps.manager.setEvictAfterMinutes(n);
+        notifyApplied(
+          ctx,
+          n === 0 ? "Finished agents are kept until /new" : `Finished agents are kept for ${n} min`,
+          deps,
+        );
+      } else {
+        ctx.ui.notify(`Keep finished agents must be 0-${MAX_RETENTION_MINUTES} minutes`, "warning");
+      }
+    },
+  },
+  {
+    id: "fleetLingerSeconds",
+    label: "Fleet linger (s)",
+    description: `Seconds a finished agent stays in the fleet bar under the prompt (0 = until it is evicted, max ${MAX_RETENTION_MINUTES * 60}; Enter to type)`,
+    isNumeric: true,
+    numericPromptLabel: `Fleet linger (0-${MAX_RETENTION_MINUTES * 60} seconds, 0 = until evicted)`,
+    getCurrent: (deps) => String(deps.manager.getFleetLingerSeconds()),
+    apply: (value, ctx, deps) => {
+      const n = parseInt(value, 10);
+      if (n >= 0 && n <= MAX_RETENTION_MINUTES * 60) {
+        deps.manager.setFleetLingerSeconds(n);
+        notifyApplied(
+          ctx,
+          n === 0 ? "Finished agents stay in the fleet bar until evicted" : `Finished agents stay in the fleet bar for ${n} s`,
+          deps,
+        );
+      } else {
+        ctx.ui.notify(`Fleet linger must be 0-${MAX_RETENTION_MINUTES * 60} seconds`, "warning");
       }
     },
   },
