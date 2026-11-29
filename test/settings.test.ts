@@ -339,6 +339,15 @@ describe("settings persistence", () => {
     expect(loadSettings(projectDir)).toEqual({ fleetLingerSeconds: MAX_RETENTION_MINUTES + 1 });
   });
 
+  it("round-trips generatedNames (true and false); drops non-boolean", () => {
+    saveSettings({ generatedNames: false }, projectDir);
+    expect(loadSettings(projectDir)).toEqual({ generatedNames: false });
+    saveSettings({ generatedNames: true }, projectDir);
+    expect(loadSettings(projectDir)).toEqual({ generatedNames: true });
+    writeGlobal({ generatedNames: "off" } as any);
+    expect(loadSettings(projectDir)).toEqual({});
+  });
+
   it("round-trips reportUsage and showCost; drops non-boolean", () => {
     saveSettings({ reportUsage: true, showCost: true }, projectDir);
     expect(loadSettings(projectDir)).toEqual({ reportUsage: true, showCost: true });
@@ -716,6 +725,7 @@ describe("settings persistence", () => {
         setGraceTurns: vi.fn(),
         setDefaultJoinMode: vi.fn(),
         setBackgroundByDefault: vi.fn(),
+        setGeneratedNames: vi.fn(),
         setSchedulingEnabled: vi.fn(),
         setScopeModels: vi.fn(),
         setStrictAgentFiles: vi.fn(),
@@ -742,6 +752,14 @@ describe("settings persistence", () => {
         setEvictAfterMinutes: vi.fn(),
         setFleetLingerSeconds: vi.fn(),
       };
+    });
+
+    it("applies generatedNames, including false", () => {
+      applySettings({ generatedNames: false }, appliers);
+      expect(appliers.setGeneratedNames).toHaveBeenCalledWith(false);
+      vi.mocked(appliers.setGeneratedNames).mockClear();
+      applySettings({}, appliers);
+      expect(appliers.setGeneratedNames).not.toHaveBeenCalled();
     });
 
     it("applies evictAfterMinutes and fleetLingerSeconds, including an explicit 0", () => {
@@ -1044,6 +1062,7 @@ describe("settings persistence", () => {
         setGraceTurns: vi.fn(),
         setDefaultJoinMode: vi.fn(),
         setBackgroundByDefault: vi.fn(),
+        setGeneratedNames: vi.fn(),
         setSchedulingEnabled: vi.fn(),
         setScopeModels: vi.fn(),
         setStrictAgentFiles: vi.fn(),

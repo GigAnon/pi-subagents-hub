@@ -89,6 +89,12 @@ export interface SubagentsSettings {
    */
   backgroundByDefault?: boolean;
   /**
+   * Whether an `Agent` call without `name` gets a generated Docker-style name
+   * (`bold-curie`). Defaults to `true`. Off, the agent goes by the handle of its
+   * type (`reviewer`, `reviewer-2`), which the results name instead. Applied live.
+   */
+  generatedNames?: boolean;
+  /**
    * Master switch for the schedule subagent feature. Defaults to `true`.
    * When `false`: the `Agent` tool's `schedule` param + its guideline are
    * stripped from the tool spec at registration (zero LLM-context cost), the
@@ -446,6 +452,7 @@ export interface SettingsAppliers {
   setFleetLingerSeconds: (seconds: number) => void;
   setDefaultJoinMode: (mode: JoinMode) => void;
   setBackgroundByDefault: (b: boolean) => void;
+  setGeneratedNames: (b: boolean) => void;
   setSchedulingEnabled: (b: boolean) => void;
   setScopeModels: (enabled: boolean) => void;
   setStrictAgentFiles: (b: boolean) => void;
@@ -599,6 +606,9 @@ function sanitize(raw: unknown): SubagentsFileSettings {
   }
   if (typeof r.backgroundByDefault === "boolean") {
     out.backgroundByDefault = r.backgroundByDefault;
+  }
+  if (typeof r.generatedNames === "boolean") {
+    out.generatedNames = r.generatedNames;
   }
   if (typeof r.schedulingEnabled === "boolean") {
     out.schedulingEnabled = r.schedulingEnabled;
@@ -806,6 +816,7 @@ export function applySettings(s: SubagentsSettings, appliers: SettingsAppliers):
   if (typeof s.fallbackSubagent === "string") appliers.setFallbackSubagent(s.fallbackSubagent);
   if (s.defaultJoinMode) appliers.setDefaultJoinMode(s.defaultJoinMode);
   if (typeof s.backgroundByDefault === "boolean") appliers.setBackgroundByDefault(s.backgroundByDefault);
+  if (typeof s.generatedNames === "boolean") appliers.setGeneratedNames(s.generatedNames);
   if (typeof s.schedulingEnabled === "boolean") appliers.setSchedulingEnabled(s.schedulingEnabled);
   if (typeof s.scopeModels === "boolean") appliers.setScopeModels(s.scopeModels);
   if (typeof s.strictAgentFiles === "boolean") appliers.setStrictAgentFiles(s.strictAgentFiles);

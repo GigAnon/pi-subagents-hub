@@ -39,7 +39,7 @@ export function buildAgentToolParams(schedulingEnabled: boolean, worktreeIsolati
     name: Type.Optional(
       Type.String({
         description:
-          'Optional memorable name for this agent (e.g. "auth-audit"). If omitted, a Docker-style name (e.g. "bold-curie") is automatically generated and returned in the output. The agent can be addressed by this name at prompts (@name), in steer_subagent, get_subagent_result, or in resume.',
+          'Optional memorable name for this agent (e.g. "auth-audit"). If omitted, the agent gets a generated name (e.g. "bold-curie") or the handle of its type (e.g. "reviewer-2"), returned in the output. The agent can be addressed by this name at prompts (@name), in steer_subagent, get_subagent_result, or in resume.',
       }),
     ),
     subagent_type: Type.String({

@@ -57,6 +57,7 @@ describe("Agent tool background spawn notifies the fleet at session creation", (
         foregroundHandoffs: new Map(),
         reloadCustomAgents: vi.fn(),
         getBackgroundByDefault: () => true,
+        isGeneratedNamesEnabled: () => true,
         isSchedulingEnabled: () => false,
         isWorktreeIsolationEnabled: () => false,
         getDefaultJoinMode: () => "smart",
