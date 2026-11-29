@@ -34,6 +34,17 @@ import { renderAgentToolCall, renderAgentToolResult } from "./agent-tool-render.
 import { buildAgentToolDescription, buildAgentToolParams } from "./agent-tool-schema.js";
 import { resolveAndScopeModel } from "./subagent-tool-core.js";
 
+/** The pi session an agent runs in, for its tool details: none until its session exists. */
+function childSessionOf(rec: AgentRecord | undefined): Pick<AgentDetails, "childSessionId" | "childSessionFile"> {
+  const manager = rec?.session?.sessionManager;
+  const id = manager?.getSessionId?.();
+  const file = manager?.getSessionFile?.();
+  return {
+    ...(typeof id === "string" && { childSessionId: id }),
+    ...(typeof file === "string" && { childSessionFile: file }),
+  };
+}
+
 /**
  * Everything the Agent tool needs: UI surfaces for status and widgets, plus
  * the execution, scheduling and lifecycle services to spawn or resume agents.
@@ -270,7 +281,10 @@ export function createAgentTool(deps: AgentToolDeps) {
       const modeLabel = getPromptModeLabel(subagentType);
       const { tags: invocationTags } = buildInvocationTags(agentInvocation);
       const agentTags = modeLabel ? [modeLabel, ...invocationTags] : invocationTags;
-      const detailBase = {
+      const detailBase: Pick<
+        AgentDetails,
+        "displayName" | "description" | "subagentType" | "modelName" | "tags" | "childSessionId" | "childSessionFile"
+      > = {
         displayName,
         description: params.description as string,
         subagentType,
@@ -279,7 +293,7 @@ export function createAgentTool(deps: AgentToolDeps) {
       };
 
       const detailBaseFor = (rec: AgentRecord | undefined): typeof detailBase => {
-        if (!rec?.invocation) return detailBase;
+        if (!rec?.invocation) return { ...detailBase, ...childSessionOf(rec) };
         const type = rec.type;
         const { modelName: recModelName, tags } = buildInvocationTags(rec.invocation);
         const recModeLabel = getPromptModeLabel(type);
@@ -290,6 +304,7 @@ export function createAgentTool(deps: AgentToolDeps) {
           subagentType: type,
           modelName: recModelName,
           tags: recTags.length > 0 ? recTags : undefined,
+          ...childSessionOf(rec),
         };
       };
 
