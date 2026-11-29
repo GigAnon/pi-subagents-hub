@@ -9,6 +9,10 @@ check the entries below for behaviour changes.
 
 ## [Unreleased]
 
+### Added
+
+- **A subagent's pi session records its agent's name as an `active_agent` entry.** Extensions that scope policy per agent read it — pi-permission-system takes the newest `active_agent` entry, else an `<active_agent>` tag in the session's system prompt. The durable engine runs the prompt, so that tag never reached the child's pi session and an agent's `permission:` frontmatter was not applied; the parent's policy decided.
+
 ## [2026.12.111] - 2026-12-12
 
 ### Changed
