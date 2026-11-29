@@ -665,6 +665,30 @@ describe("agent-runner final output capture", () => {
     ]);
   });
 
+  it("seeds a compacted session from Pi's projection, the summary first, not the raw transcript", async () => {
+    const { session } = createSession("OK");
+    const summary = { role: "user", content: [{ type: "text", text: "SUMMARY" }] };
+    const kept = { role: "assistant", content: [{ type: "text", text: "kept" }] };
+    session.messages.push({ role: "user", content: [{ type: "text", text: "raw" }] }, kept);
+    Object.assign(session, {
+      sessionManager: {
+        ...session.sessionManager,
+        buildSessionProjection: () => ({
+          entries: [{ sourceEntry: { type: "compaction", id: "c1" }, messages: [summary] }, { sourceEntry: { type: "message", id: "m2" }, messages: [kept] }],
+          messages: [summary, kept],
+        }),
+      },
+    });
+    createAgentSession.mockResolvedValue({ session });
+
+    await runAgent(ctx, "Explore", "go", { pi });
+
+    const harness = await vi.mocked(Harness.open).mock.results.at(-1)?.value;
+    const conversation = await harness.root.mock.results[0].value;
+    const writes = conversation.submit.mock.calls.map((call: any[]) => call[0]).filter((input: any) => input.type === "write");
+    expect(writes.map((input: any) => input.entry.model)).toEqual([[summary], [kept]]);
+  });
+
   it("leaves pi-durable's compaction defaults when Pi's settings cannot be read", async () => {
     const { session } = createSession("OK");
     Object.assign(session, {
@@ -889,6 +913,24 @@ describe("agent-runner failed-final-turn detection (#144)", () => {
 
     expect(result.failure).toBeUndefined();
     expect(result.responseText).toBe("did the work"); // walk-back fallback preserved
+  });
+
+  it("resumeAgent continues from Pi's compaction-aware context when the session holds a compaction", async () => {
+    const { session } = createSession("");
+    const refreshContext = vi.fn();
+    const projection = (first: string) => ({ entries: [{ sourceEntry: { type: first, id: "e1" }, messages: [] }], messages: [] });
+    Object.assign(session, { refreshContext, sessionManager: { ...session.sessionManager, buildSessionProjection: () => projection("compaction") } });
+    session.prompt = vi.fn(async () => {
+      expect(refreshContext).toHaveBeenCalledTimes(1);
+      session.messages.push({ role: "assistant", content: [{ type: "text", text: "ok" }], stopReason: "stop" });
+    }) as any;
+
+    await resumeAgent(session as any, "Continue", { type: "Explore" });
+    expect(session.prompt).toHaveBeenCalled();
+
+    Object.assign(session, { sessionManager: { ...session.sessionManager, buildSessionProjection: () => projection("message") } });
+    await resumeAgent(session as any, "Again", { type: "Explore" });
+    expect(refreshContext).toHaveBeenCalledTimes(1);
   });
 
   it("resumeAgent applies the same rule", async () => {
