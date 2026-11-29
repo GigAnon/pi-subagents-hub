@@ -509,6 +509,21 @@ function compactionSummary(message: Message): string {
 }
 
 /**
+ * What the durable engine gives the model as instructions: the prompt pi rendered
+ * for the child session — the hub's prompt (its loader's override), then project
+ * context, the skills list and the cwd — as pi's own engine would send it. The
+ * hub's prompt alone, when pi's render is unavailable or does not build on it.
+ */
+function renderedChildPrompt(session: AgentSession, systemPrompt: string): string {
+  try {
+    const rendered = session.systemPrompt;
+    return typeof rendered === "string" && rendered.includes(systemPrompt) ? rendered : systemPrompt;
+  } catch {
+    return systemPrompt;
+  }
+}
+
+/**
  * SRP Phase 5: Execute prompt using @earendil-works/pi-durable Harness with NodeExecutionEnv.
  */
 async function executeDurableAgentPrompt(
@@ -1016,7 +1031,7 @@ async function executeDurableAgentPrompt(
       agent: {
         model: modelRef,
         thinkingLevel: toolLoadout.thinkingLevel ?? undefined,
-        instructions: systemPrompt,
+        instructions: renderedChildPrompt(session, systemPrompt),
         // The observer supplies grace turns and aborts before hard-boundary tools.
         maxTurns: undefined,
         cwd: effectiveCwd,

@@ -216,6 +216,12 @@ function harnessSettings(): Record<string, unknown> {
   return vi.mocked(Harness.open).mock.calls.at(-1)?.[1].settings as Record<string, unknown>;
 }
 
+/** The instructions the latest durable run was opened with. */
+async function rootInstructions(): Promise<unknown> {
+  const harness = await vi.mocked(Harness.open).mock.results.at(-1)?.value;
+  return harness.root.mock.calls[0][1].agent.instructions;
+}
+
 /** The most recent session built by `createSession` — read by `lastToolsPassed()`. */
 let lastSession: ReturnType<typeof createSession>["session"] | undefined;
 
@@ -651,6 +657,36 @@ describe("agent-runner final output capture", () => {
     await runAgent(ctx, "Explore", "go", { pi, agentId: "a1b2c3d4e5f6" });
 
     expect(session.setSessionName).toHaveBeenCalledWith("Explore#a1b2c3d4");
+  });
+
+  it("runs the child on the prompt pi rendered for its session, which builds on the hub's", async () => {
+    const { session } = createSession("OK");
+    Object.defineProperty(session, "systemPrompt", {
+      get: () => "system prompt\n\n# Project Context\nAGENTS.md body\n\n<available_skills/>\nCurrent working directory: /tmp",
+    });
+    createAgentSession.mockResolvedValue({ session });
+
+    await runAgent(ctx, "Explore", "go", { pi });
+
+    expect(await rootInstructions()).toContain("AGENTS.md body");
+  });
+
+  it("keeps the hub's prompt when pi's render does not build on it or cannot be read", async () => {
+    const { session } = createSession("OK");
+    Object.defineProperty(session, "systemPrompt", { get: () => "something else entirely" });
+    createAgentSession.mockResolvedValue({ session });
+    await runAgent(ctx, "Explore", "go", { pi });
+    expect(await rootInstructions()).toBe("system prompt");
+
+    const { session: throwing } = createSession("OK");
+    Object.defineProperty(throwing, "systemPrompt", {
+      get: () => {
+        throw new Error("not built");
+      },
+    });
+    createAgentSession.mockResolvedValue({ session: throwing });
+    await runAgent(ctx, "Explore", "go", { pi });
+    expect(await rootInstructions()).toBe("system prompt");
   });
 
   it("records the agent's name as an active_agent entry in its own session", async () => {
