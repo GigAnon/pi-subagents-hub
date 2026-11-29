@@ -50,6 +50,8 @@ export interface AgentToolDeps {
   foregroundHandoffs: Map<string, () => void>;
   reloadCustomAgents: () => void;
   getBackgroundByDefault: () => boolean;
+  /** Whether an Agent call without `name` gets a generated Docker-style one; off, it goes by its type's handle. */
+  isGeneratedNamesEnabled: () => boolean;
   isSchedulingEnabled: () => boolean;
   isWorktreeIsolationEnabled: () => boolean;
   isShowCostEnabled: () => boolean;
@@ -78,6 +80,7 @@ export function createAgentTool(deps: AgentToolDeps) {
     foregroundHandoffs,
     reloadCustomAgents,
     getBackgroundByDefault,
+    isGeneratedNamesEnabled,
     isSchedulingEnabled,
     isWorktreeIsolationEnabled,
     isShowCostEnabled,
@@ -163,7 +166,9 @@ export function createAgentTool(deps: AgentToolDeps) {
       };
 
       const autoNamed = !params.name || params.name.trim() === "";
-      if (autoNamed && !params.resume) {
+      // Off, an unnamed agent goes by its type-derived handle (`reviewer`, `reviewer-2`),
+      // which every surface already falls back to and the results below name.
+      if (autoNamed && !params.resume && isGeneratedNamesEnabled()) {
         params.name = generateDockerName(manager.takenHandles?.());
       }
 
@@ -403,7 +408,7 @@ export function createAgentTool(deps: AgentToolDeps) {
         // A foreground resume settles inline; name the agent so the caller can
         // resume it again by the handle the fork assigns (a generated or given
         // name), never the internal record id.
-        const resumedName = record.alias ?? existing.alias;
+        const resumedName = record.alias ?? existing.alias ?? record.handle;
         if (record.status === "error") {
           return textResult(
             `Agent failed: ${record.error}${resumedName ? `\nAgent: ${resumedName}` : ""}${partialOutputSuffix(record)}`,
@@ -418,7 +423,7 @@ export function createAgentTool(deps: AgentToolDeps) {
 
       const backgroundResult = (id: string, record: AgentRecord | undefined) => {
         const isQueued = record?.status === "queued";
-        const agentName = record?.alias || params.name;
+        const agentName = record?.alias || params.name || record?.handle;
         return textResult(
           `${fallbackNote}Agent ${isQueued ? "queued" : reopenOptions ? "resumed from its saved session" : "started"} in background.\n` +
           `Agent ID: ${id}\n` +
@@ -613,7 +618,7 @@ export function createAgentTool(deps: AgentToolDeps) {
       const tokenText = formatLifetimeTokens(record);
       const details = buildDetails(detailBaseFor(record), record, fgState, { tokens: tokenText });
 
-      const agentName = record.alias || params.name;
+      const agentName = record.alias || params.name || record.handle;
       if (record.status === "error") {
         return textResult(
           `${fallbackNote}Agent failed: ${record.error}${agentName ? `\nAgent: ${agentName}` : ""}${partialOutputSuffix(record)}`,

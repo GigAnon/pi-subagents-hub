@@ -54,6 +54,8 @@ function makeMockDeps(): SettingsMenuDeps {
     setDefaultJoinMode: vi.fn(),
     getBackgroundByDefault: vi.fn(() => true),
     setBackgroundByDefault: vi.fn(),
+    isGeneratedNamesEnabled: vi.fn(() => true),
+    setGeneratedNames: vi.fn(),
     isSchedulingEnabled: vi.fn(() => true),
     setSchedulingEnabled: vi.fn(),
     setDisableDefaultAgents: vi.fn(),
@@ -96,7 +98,7 @@ describe("settings-descriptors", () => {
   });
 
   it("defines complete and unique descriptors", () => {
-    expect(SETTINGS_DESCRIPTORS.length).toBe(35);
+    expect(SETTINGS_DESCRIPTORS.length).toBe(36);
     expect(SETTINGS_DESCRIPTORS_BY_ID.size).toBe(SETTINGS_DESCRIPTORS.length);
 
     const ids = new Set<string>();
@@ -149,6 +151,16 @@ describe("settings-descriptors", () => {
     evict.apply("43201", ctx, deps);
     expect(deps.manager.setEvictAfterMinutes).not.toHaveBeenCalled();
     expect(ctx.ui.notify).toHaveBeenLastCalledWith(expect.stringContaining("0-43200"), "warning");
+  });
+
+  it("toggles generated names", () => {
+    const desc = SETTINGS_DESCRIPTORS_BY_ID.get("generatedNames")!;
+    const deps = makeMockDeps();
+    const ctx = makeMockCtx();
+    expect(desc.getCurrent(deps)).toBe("on");
+    desc.apply("off", ctx, deps);
+    expect(deps.setGeneratedNames).toHaveBeenCalledWith(false);
+    expect(ctx.ui.notify).toHaveBeenCalledWith(expect.stringContaining("type's handle"), expect.any(String));
   });
 
   it("applies backgroundByDefault setting change", () => {
