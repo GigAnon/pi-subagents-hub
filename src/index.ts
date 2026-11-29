@@ -387,6 +387,9 @@ export default function (pi: ExtensionAPI) {
   let backgroundByDefault = true;
   function getBackgroundByDefault(): boolean { return backgroundByDefault; }
   function setBackgroundByDefault(b: boolean) { backgroundByDefault = b; }
+  let generatedNames = true;
+  function isGeneratedNamesEnabled(): boolean { return generatedNames; }
+  function setGeneratedNames(b: boolean) { generatedNames = b; }
 
   let schedulingEnabled = true;
   function isSchedulingEnabled(): boolean { return schedulingEnabled; }
@@ -441,6 +444,7 @@ export default function (pi: ExtensionAPI) {
     setFleetLingerSeconds: (seconds) => manager.setFleetLingerSeconds(seconds),
     setDefaultJoinMode,
     setBackgroundByDefault,
+    setGeneratedNames,
     setSchedulingEnabled,
     setScopeModels: setScopeModelsEnabled,
     setStrictAgentFiles: (b) => { strictAgentFiles = b; },
@@ -521,6 +525,7 @@ export default function (pi: ExtensionAPI) {
     foregroundHandoffs,
     reloadCustomAgents: () => reloadCustomAgents(),
     getBackgroundByDefault,
+    isGeneratedNamesEnabled,
     isSchedulingEnabled,
     isWorktreeIsolationEnabled,
     isShowCostEnabled,
@@ -728,6 +733,8 @@ export default function (pi: ExtensionAPI) {
     setDefaultJoinMode,
     getBackgroundByDefault,
     setBackgroundByDefault,
+    isGeneratedNamesEnabled,
+    setGeneratedNames,
     isSchedulingEnabled,
     setSchedulingEnabled,
     setDisableDefaultAgents,

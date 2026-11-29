@@ -88,6 +88,8 @@ export interface SettingsMenuDeps {
   setDefaultJoinMode: (m: JoinMode) => void;
   getBackgroundByDefault: () => boolean;
   setBackgroundByDefault: (b: boolean) => void;
+  isGeneratedNamesEnabled: () => boolean;
+  setGeneratedNames: (b: boolean) => void;
   isSchedulingEnabled: () => boolean;
   setSchedulingEnabled: (b: boolean) => void;
   setDisableDefaultAgents: (b: boolean) => void;
@@ -138,6 +140,7 @@ export function snapshotSettings(deps: SettingsMenuDeps) {
     fleetLingerSeconds: deps.manager.getFleetLingerSeconds(),
     defaultJoinMode: deps.getDefaultJoinMode(),
     backgroundByDefault: deps.getBackgroundByDefault(),
+    generatedNames: deps.isGeneratedNamesEnabled(),
     schedulingEnabled: deps.isSchedulingEnabled(),
     workflowsEnabled: deps.isWorkflowsPinned() ? deps.isWorkflowsEnabled() : undefined,
     maxSubagentDepth: getMaxSubagentDepth(),
@@ -390,6 +393,23 @@ export const SETTINGS_DESCRIPTORS: readonly SettingDescriptor[] = [
     apply: (value, ctx, deps) => {
       deps.setDefaultJoinMode(value as JoinMode);
       notifyApplied(ctx, `Default join mode set to ${value}`, deps);
+    },
+  },
+  {
+    id: "generatedNames",
+    label: "Generated names",
+    description: "An Agent call without a name gets a Docker-style one (bold-curie); off = it goes by its type's handle (reviewer-2)",
+    getCurrent: (deps) => (deps.isGeneratedNamesEnabled() ? "on" : "off"),
+    apply: (value, ctx, deps) => {
+      const enabled = value === "on";
+      deps.setGeneratedNames(enabled);
+      notifyApplied(
+        ctx,
+        enabled
+          ? "Unnamed agents get a generated name"
+          : "Unnamed agents go by their type's handle",
+        deps,
+      );
     },
   },
   {
