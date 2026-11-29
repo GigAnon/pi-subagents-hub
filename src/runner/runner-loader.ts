@@ -119,7 +119,10 @@ export async function createRunnerResourceLoader(
     noSkills,
     noPromptTemplates: true,
     noThemes: true,
-    noContextFiles: true,
+    // A replace-mode agent loads the project's context files (AGENTS.md, CLAUDE.md,
+    // the global AGENTS.md), as Claude Code's and opencode's subagents do; append mode
+    // already carries them in the parent's prompt, and an isolated agent gets none.
+    noContextFiles: isolated || config.promptMode === "append",
     systemPromptOverride: () => systemPrompt,
     appendSystemPromptOverride: () => [],
   });
