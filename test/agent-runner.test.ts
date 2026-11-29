@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Harness } from "@earendil-works/pi-durable";
 import { createReadTool } from "@earendil-works/pi-durable/tools";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -209,6 +210,12 @@ import {
   setRememberAgents,
 } from "../src/agent-runner.js";
 import { compileJsonSchema } from "../src/workflow/json-schema.js";
+
+/** The instructions the latest durable run was opened with. */
+async function rootInstructions(): Promise<unknown> {
+  const harness = await vi.mocked(Harness.open).mock.results.at(-1)?.value;
+  return harness.root.mock.calls[0][1].agent.instructions;
+}
 
 /** The most recent session built by `createSession` — read by `lastToolsPassed()`. */
 let lastSession: ReturnType<typeof createSession>["session"] | undefined;
@@ -568,6 +575,36 @@ describe("agent-runner final output capture", () => {
     await runAgent(ctx, "Explore", "go", { pi });
 
     expect(vi.mocked(createReadTool)).toHaveBeenCalledWith({ images: subagentImageProcessor });
+  });
+
+  it("runs the child on the prompt pi rendered for its session, which builds on the hub's", async () => {
+    const { session } = createSession("OK");
+    Object.defineProperty(session, "systemPrompt", {
+      get: () => "system prompt\n\n# Project Context\nAGENTS.md body\n\n<available_skills/>\nCurrent working directory: /tmp",
+    });
+    createAgentSession.mockResolvedValue({ session });
+
+    await runAgent(ctx, "Explore", "go", { pi });
+
+    expect(await rootInstructions()).toContain("AGENTS.md body");
+  });
+
+  it("keeps the hub's prompt when pi's render does not build on it or cannot be read", async () => {
+    const { session } = createSession("OK");
+    Object.defineProperty(session, "systemPrompt", { get: () => "something else entirely" });
+    createAgentSession.mockResolvedValue({ session });
+    await runAgent(ctx, "Explore", "go", { pi });
+    expect(await rootInstructions()).toBe("system prompt");
+
+    const { session: throwing } = createSession("OK");
+    Object.defineProperty(throwing, "systemPrompt", {
+      get: () => {
+        throw new Error("not built");
+      },
+    });
+    createAgentSession.mockResolvedValue({ session: throwing });
+    await runAgent(ctx, "Explore", "go", { pi });
+    expect(await rootInstructions()).toBe("system prompt");
   });
 
   it("records the agent's name as an active_agent entry in its own session", async () => {
