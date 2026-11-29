@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { createReadTool } from "@earendil-works/pi-durable/tools";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -118,6 +119,18 @@ vi.mock("@earendil-works/pi-coding-agent", () => ({
   },
   SettingsManager: { create: settingsManagerCreate },
 }));
+
+// The read tool's image processor: a tagged stub, so the wiring can be asserted
+// without loading Photon's WebAssembly.
+const subagentImageProcessor = vi.hoisted(() => ({ kind: "photon-images" }));
+vi.mock("../src/runner/subagent-images.js", () => ({
+  subagentImages: vi.fn(async () => subagentImageProcessor),
+}));
+
+vi.mock("@earendil-works/pi-durable/tools", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@earendil-works/pi-durable/tools")>();
+  return { ...actual, createReadTool: vi.fn(actual.createReadTool) };
+});
 
 vi.mock("../src/agent-types.js", () => ({
   BUILTIN_TOOL_NAMES: ["read", "bash", "edit", "write", "grep", "find", "ls"],
@@ -546,6 +559,15 @@ describe("agent-runner final output capture", () => {
     await runAgent(ctx, "Explore", "go", { pi, agentId: "a1b2c3d4e5f6" });
 
     expect(session.setSessionName).toHaveBeenCalledWith("Explore#a1b2c3d4");
+  });
+
+  it("gives the subagent's read tool the image processor, so oversized images are shrunk", async () => {
+    const { session } = createSession("OK");
+    createAgentSession.mockResolvedValue({ session });
+
+    await runAgent(ctx, "Explore", "go", { pi });
+
+    expect(vi.mocked(createReadTool)).toHaveBeenCalledWith({ images: subagentImageProcessor });
   });
 
   it("records the agent's name as an active_agent entry in its own session", async () => {

@@ -80,6 +80,7 @@ import {
   type SessionToolLoadout,
 } from "./runner-tools.js";
 import type { RunOptions, RunResult } from "./runner-types.js";
+import { subagentImages } from "./subagent-images.js";
 
 /**
  * Child session id -> the top-level session its permission asks go to. A nested
@@ -334,7 +335,7 @@ async function createDurableRegistryAndSession(params: CreateSessionParams): Pro
 
   // Option B: Install CodingTools with live activity forwarding
   const rawCodingTools = [
-    createReadTool(),
+    createReadTool({ images: await subagentImages() }),
     createWriteTool(),
     createEditTool(),
     createBashTool(),
