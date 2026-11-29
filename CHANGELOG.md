@@ -13,6 +13,10 @@ check the entries below for behaviour changes.
 
 - **A subagent's pi session records its agent's name as an `active_agent` entry.** Extensions that scope policy per agent read it: pi-permission-system takes the newest `active_agent` entry, else an `<active_agent>` tag in the system prompt. The tag is in the child session's prompt, but the hub announces the session with a synthetic `before_agent_start` whose prompt pi renders without it, so an agent's `permission:` frontmatter was not loaded when a tool call was gated; the parent's policy decided.
 
+### Changed
+
+- **Behavior change: a subagent's model gets the prompt pi rendered for its session.** The durable run was given only the prompt the hub builds, so on its first run a subagent had no skills list, no working-directory section and, for a `prompt_mode: replace` agent, none of the AGENTS.md / CLAUDE.md context files the session had loaded. The run now gets pi's render, and falls back to the hub's prompt when the render does not build on it (an extension replaced it) or cannot be read.
+
 ## [2026.12.241] - 2026-12-24
 
 ### Added

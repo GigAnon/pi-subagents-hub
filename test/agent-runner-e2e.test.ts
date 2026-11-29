@@ -33,7 +33,7 @@ import { extensionCanonicalName, runAgent } from "../src/agent-runner.js";
 import { registerAgents } from "../src/agent-types.js";
 import { loadCustomAgents } from "../src/custom-agents.js";
 import type { AgentConfig, ContextFile } from "../src/types.js";
-import { registerFauxProvider } from "./helpers/pi-ai.js";
+import { fauxAssistantMessage, registerFauxProvider, streamSimple } from "./helpers/pi-ai.js";
 
 // These tests spin up the REAL pi-mono runtime (loader + dynamic extension
 // import + session construction), so a cold first run under full-suite CPU
@@ -685,5 +685,81 @@ describe("agent-runner end-to-end (real pi-mono session + real extension)", () =
       );
       expect(active).not.toContain("codemode");
     });
+  });
+});
+
+// The durable engine is given the prompt as a string, apart from the session that
+// loads the context files, so only the provider request shows that they arrive.
+describe("context files on an agent's first run (real pi-mono session + durable engine)", () => {
+  let cwd: string;
+  let faux: ReturnType<typeof registerFauxProvider>;
+  let originalAgentDir: string | undefined;
+
+  beforeEach(() => {
+    cwd = mkdtempSync(join(tmpdir(), "subagents-ctx-e2e-"));
+    originalAgentDir = process.env.PI_CODING_AGENT_DIR;
+    process.env.PI_CODING_AGENT_DIR = join(cwd, "agent");
+    mkdirSync(process.env.PI_CODING_AGENT_DIR, { recursive: true });
+    faux = registerFauxProvider({ provider: "faux", models: [{ id: "faux-1", contextWindow: 200_000 }] });
+  });
+  afterEach(() => {
+    faux.unregister();
+    if (originalAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = originalAgentDir;
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
+  /** Run a replace-mode agent once and return the request its provider received, as JSON. */
+  async function firstRequest(cfg: Partial<AgentConfig>): Promise<string> {
+    registerAgents(
+      new Map([
+        [
+          "e2e",
+          {
+            name: "e2e",
+            description: "e2e",
+            builtinToolNames: ["read"],
+            extensions: false,
+            skills: false,
+            systemPrompt: "You are e2e.",
+            promptMode: "replace",
+            ...cfg,
+          } as AgentConfig,
+        ],
+      ]),
+    );
+    const model = faux.getModel();
+    const requests: string[] = [];
+    const modelRegistry: any = {
+      find: () => model,
+      getAll: () => [model],
+      getAvailable: () => [model],
+      hasConfiguredAuth: () => true,
+      isUsingOAuth: () => false,
+      getApiKeyAndHeaders: async () => ({ ok: true, apiKey: "faux", headers: {} }),
+      registerProvider: () => {},
+      unregisterProvider: () => {},
+      streamSimple: (m: any, context: any, options: any) => {
+        requests.push(JSON.stringify(context));
+        return streamSimple(m, context, options);
+      },
+    };
+    const ctx: any = { cwd, getSystemPrompt: () => "PARENT", isProjectTrusted: () => true, model, modelRegistry };
+    faux.setResponses([fauxAssistantMessage("done")]);
+    const contextFiles: ContextFile[] = [{ path: join(cwd, "AGENTS.md"), content: "CONTEXT-FILE-RULE" }];
+
+    await runAgent(ctx, "e2e", "go", { pi: makePi(), model, contextFiles });
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toContain("You are e2e.");
+    return requests[0];
+  }
+
+  it("sends a replace-mode agent the context files", async () => {
+    expect(await firstRequest({})).toContain("CONTEXT-FILE-RULE");
+  });
+
+  it("sends none to an agent with no_context_files", async () => {
+    expect(await firstRequest({ noContextFiles: true })).not.toContain("CONTEXT-FILE-RULE");
   });
 });

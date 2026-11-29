@@ -4,4 +4,4 @@
  * ≤0.75.x). Upstream deletes `/compat` with its coding-agent ModelManager
  * migration; the replacement then is `fauxProvider()` + `createModels()`.
  */
-export { getModel, registerFauxProvider, streamSimple } from "@earendil-works/pi-ai/compat";
+export { fauxAssistantMessage, getModel, registerFauxProvider, streamSimple } from "@earendil-works/pi-ai/compat";
