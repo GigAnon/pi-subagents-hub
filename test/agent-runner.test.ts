@@ -335,7 +335,7 @@ describe("agent-runner final output capture", () => {
     await runAgent({ ...ctx, model }, "Explore", "go", { pi });
 
     expect(getCompactionSettings).toHaveBeenCalledWith(model);
-    expect(harnessSettings()).toMatchObject({ compaction: { enabled: true, reserveTokens: 75000, keepRecentTokens: 20000 } });
+    expect(harnessSettings()).toMatchObject({ compaction: { enabled: true, reserveTokens: 75000, keepRecentTokens: 20000, backgroundTokens: 0 } });
   });
 
   it("leaves pi-durable's compaction defaults when Pi's settings cannot be read", async () => {
@@ -712,6 +712,22 @@ describe("agent-runner final output capture", () => {
     await runAgent(ctx, "Explore", "go", { pi, agentId: "a1b2c3d4e5f6" });
 
     expect(session.setSessionName).toHaveBeenCalledWith("Explore#a1b2c3d4");
+  });
+
+  it("takes background compaction's lead from compaction.backgroundTokens, project over global", async () => {
+    const { session } = createSession("OK");
+    Object.assign(session, {
+      settingsManager: {
+        getCompactionSettings: () => ({ enabled: true, reserveTokens: 75000, keepRecentTokens: 20000 }),
+        getGlobalSettings: () => ({ compaction: { backgroundTokens: 32768 } }),
+        getProjectSettings: () => ({ compaction: { backgroundTokens: 8192 } }),
+      },
+    });
+    createAgentSession.mockResolvedValue({ session });
+
+    await runAgent(ctx, "Explore", "go", { pi });
+
+    expect(harnessSettings()).toMatchObject({ compaction: { backgroundTokens: 8192 } });
   });
 
   it("runs the child on the prompt pi rendered for its session, which builds on the hub's", async () => {

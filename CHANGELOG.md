@@ -19,6 +19,7 @@ check the entries below for behaviour changes.
 ### Changed
 
 - **Behavior change: a subagent's model gets the prompt pi rendered for its session.** The durable run was given only the prompt the hub builds, so on its first run a subagent had no skills list, no working-directory section and, for a `prompt_mode: replace` agent, none of the AGENTS.md / CLAUDE.md context files the session had loaded. The run now gets pi's render, and falls back to the hub's prompt when the render does not build on it (an extension replaced it) or cannot be read.
+- **Subagents compact in the foreground only, unless `compaction.backgroundTokens` says otherwise.** pi-durable started a background summary 32768 tokens before the blocking threshold, running beside the agent's own requests, which a single local inference server serves one at a time. Background compaction is now off; set `compaction.backgroundTokens` in Pi's settings.json (project over global) to bring back a lead.
 
 ### Fixed
 
