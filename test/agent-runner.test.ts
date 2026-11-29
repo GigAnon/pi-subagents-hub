@@ -619,7 +619,50 @@ describe("agent-runner final output capture", () => {
     await runAgent({ ...ctx, model }, "Explore", "go", { pi });
 
     expect(getCompactionSettings).toHaveBeenCalledWith(model);
-    expect(harnessSettings()).toMatchObject({ compaction: { enabled: true, reserveTokens: 75000, keepRecentTokens: 20000 } });
+    expect(harnessSettings()).toMatchObject({
+      compaction: { enabled: true, reserveTokens: 75000, keepRecentTokens: 20000, backgroundTokens: 0 },
+    });
+  });
+
+  it("takes background compaction's lead from compaction.backgroundTokens, project over global", async () => {
+    const { session } = createSession("OK");
+    Object.assign(session, {
+      settingsManager: {
+        getCompactionSettings: () => ({ enabled: true, reserveTokens: 75000, keepRecentTokens: 20000 }),
+        getGlobalSettings: () => ({ compaction: { backgroundTokens: 32768 } }),
+        getProjectSettings: () => ({ compaction: { backgroundTokens: 8192 } }),
+      },
+    });
+    createAgentSession.mockResolvedValue({ session });
+
+    await runAgent(ctx, "Explore", "go", { pi });
+
+    expect(harnessSettings()).toMatchObject({ compaction: { backgroundTokens: 8192 } });
+  });
+
+  it("seeds a resumed history one turn per entry, so compaction can cut inside it", async () => {
+    const { session } = createSession("OK");
+    const prior = [
+      { role: "user", content: [{ type: "text", text: "task" }] },
+      { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "read", arguments: {} }] },
+      { role: "toolResult", toolCallId: "c1", content: [{ type: "text", text: "file" }] },
+      { role: "assistant", content: [{ type: "text", text: "done" }] },
+      { role: "user", content: [{ type: "text", text: "more" }] },
+    ];
+    session.messages.push(...prior);
+    createAgentSession.mockResolvedValue({ session });
+
+    await runAgent(ctx, "Explore", "go", { pi });
+
+    const harness = await vi.mocked(Harness.open).mock.results.at(-1)?.value;
+    const conversation = await harness.root.mock.results[0].value;
+    const writes = conversation.submit.mock.calls.map((call: any[]) => call[0]).filter((input: any) => input.type === "write");
+    expect(writes.map((input: any) => input.entry)).toEqual([
+      { kind: "hub.history", model: [prior[0]] },
+      { kind: "hub.history", model: [prior[1], prior[2]] },
+      { kind: "hub.history", model: [prior[3]] },
+      { kind: "hub.history", model: [prior[4]] },
+    ]);
   });
 
   it("leaves pi-durable's compaction defaults when Pi's settings cannot be read", async () => {
