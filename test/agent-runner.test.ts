@@ -666,6 +666,76 @@ describe("agent-runner final output capture", () => {
   });
 });
 
+describe("agent-runner child-session announcements", () => {
+  function eventsPi() {
+    const emit = vi.fn();
+    return { pi: { events: { emit } } as any, emit };
+  }
+  function sessionWithId(id: string) {
+    const { session } = createSession("OK");
+    const dispose = vi.fn();
+    Object.assign(session, { sessionId: id, dispose });
+    return { session: session as typeof session & { dispose: () => void }, dispose };
+  }
+  const ctxWithSession = (id: string) => ({ ...ctx, sessionManager: { ...ctx.sessionManager, getSessionId: () => id } });
+
+  it("announces the child before its extensions bind, bound after, and disposed once", async () => {
+    const { pi: withEvents, emit } = eventsPi();
+    const { session, dispose } = sessionWithId("child-1");
+    createAgentSession.mockResolvedValue({ session });
+
+    await runAgent(ctxWithSession("parent-1"), "Explore", "go", { pi: withEvents });
+
+    const ids = { sessionId: "child-1", parentSessionId: "parent-1" };
+    expect(emit).toHaveBeenCalledWith("subagents:child:session-created", ids);
+    expect(emit).toHaveBeenCalledWith("subagents:child:bound", ids);
+    const channels = emit.mock.calls.map((call) => call[0]);
+    const created = emit.mock.invocationCallOrder[channels.indexOf("subagents:child:session-created")];
+    const bound = emit.mock.invocationCallOrder[channels.indexOf("subagents:child:bound")];
+    const bind = session.bindExtensions.mock.invocationCallOrder[0];
+    expect(created).toBeLessThan(bind);
+    expect(bound).toBeGreaterThan(bind);
+
+    session.dispose();
+    session.dispose();
+    expect(emit.mock.calls.filter((call) => call[0] === "subagents:child:disposed")).toEqual([
+      ["subagents:child:disposed", { sessionId: "child-1" }],
+    ]);
+    expect(dispose).toHaveBeenCalledTimes(2);
+  });
+
+  it("names the top-level session as a nested child's parent, until the middle child is disposed", async () => {
+    const { pi: withEvents, emit } = eventsPi();
+    const middle = sessionWithId("middle");
+    createAgentSession.mockResolvedValueOnce({ session: middle.session });
+    await runAgent(ctxWithSession("root"), "Explore", "go", { pi: withEvents });
+
+    const leaf = sessionWithId("leaf");
+    createAgentSession.mockResolvedValueOnce({ session: leaf.session });
+    await runAgent(ctxWithSession("middle"), "Explore", "go", { pi: withEvents, nested: true });
+    expect(emit).toHaveBeenCalledWith("subagents:child:session-created", { sessionId: "leaf", parentSessionId: "root" });
+
+    middle.session.dispose();
+    const late = sessionWithId("late");
+    createAgentSession.mockResolvedValueOnce({ session: late.session });
+    await runAgent(ctxWithSession("middle"), "Explore", "go", { pi: withEvents, nested: true });
+    expect(emit).toHaveBeenCalledWith("subagents:child:session-created", { sessionId: "late", parentSessionId: "middle" });
+  });
+
+  it("a listener that throws does not fail the spawn", async () => {
+    const emit = vi.fn(() => {
+      throw new Error("listener");
+    });
+    const { session } = sessionWithId("child-2");
+    createAgentSession.mockResolvedValue({ session });
+
+    const result = await runAgent(ctxWithSession("parent-1"), "Explore", "go", { pi: { events: { emit } } as any });
+
+    expect(result.responseText).toBe("OK");
+    expect(emit).toHaveBeenCalled();
+  });
+});
+
 // #144 — a failed FINAL assistant turn (stopReason "error") must surface as
 // `failure`; how the turn STOPPED decides, never whether it produced text.
 describe("agent-runner failed-final-turn detection (#144)", () => {
