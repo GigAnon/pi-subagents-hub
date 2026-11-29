@@ -81,6 +81,48 @@ import {
 } from "./runner-tools.js";
 import type { RunOptions, RunResult } from "./runner-types.js";
 
+/**
+ * Child session id -> the top-level session its permission asks go to. A nested
+ * child is announced with the root as its parent: that session has the UI.
+ */
+const childRoots = new Map<string, string>();
+
+/**
+ * Announce a child session on the subagent adapter channels
+ * (pi-permission-system's docs/subagent-integration.md): `session-created` before
+ * the child's extensions bind, so the permission extension's instance in it knows
+ * it is a child (per-agent frontmatter, `ask` forwarded to the parent's UI instead
+ * of denied); `bound` once they are up; `disposed` when the session goes.
+ * Returns the `bound` announcement; a broadcast never breaks a run.
+ */
+function announceChildSession(pi: RunOptions["pi"], session: AgentSession, directParent: string | undefined): () => void {
+  const sessionId = session.sessionId;
+  const parentSessionId = directParent === undefined ? undefined : (childRoots.get(directParent) ?? directParent);
+  if (parentSessionId !== undefined) childRoots.set(sessionId, parentSessionId);
+  const announce = (channel: string, data: Record<string, unknown>) => {
+    try {
+      pi.events.emit(channel, data);
+    } catch {
+      // Listeners are other extensions; one that throws must not fail the spawn.
+    }
+  };
+  const ids = { sessionId, ...(parentSessionId !== undefined && { parentSessionId }) };
+  announce("subagents:child:session-created", ids);
+  if (typeof session.dispose === "function") {
+    const dispose = session.dispose.bind(session);
+    let disposed = false;
+    session.dispose = () => {
+      if (!disposed) {
+        disposed = true;
+        childRoots.delete(sessionId);
+        announce("subagents:child:disposed", { sessionId });
+      }
+      return dispose();
+    };
+  }
+  return () => announce("subagents:child:bound", ids);
+}
+
 interface CreateSessionParams {
   ctx: ExtensionContext;
   type: SubagentType;
@@ -182,6 +224,7 @@ async function createDurableRegistryAndSession(params: CreateSessionParams): Pro
   }
 
   const { session } = await runInChildSessionContext(() => createAgentSession(sessionOpts));
+  const announceBound = announceChildSession(options.pi, session, ctx.sessionManager?.getSessionId?.());
   installCacheRetention(session, agentConfig?.cacheRetention ?? getCacheRetention());
   const effectiveModel = options.resumeSessionFile !== undefined
     ? (restoredModel ?? session.model ?? resolveDefaultModel(ctx.model, ctx.modelRegistry, agentConfig?.model))
@@ -213,6 +256,7 @@ async function createDurableRegistryAndSession(params: CreateSessionParams): Pro
     },
   });
   if (requiredBindingError) throw requiredBindingError;
+  announceBound();
 
   if ((session as any)._extensionRunner?.emitBeforeAgentStart) {
     await (session as any)._extensionRunner.emitBeforeAgentStart(

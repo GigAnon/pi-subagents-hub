@@ -12,6 +12,7 @@ check the entries below for behaviour changes.
 ### Added
 
 - **A subagent's pi session records its agent's name as an `active_agent` entry.** Extensions that scope policy per agent read it — pi-permission-system takes the newest `active_agent` entry, else an `<active_agent>` tag in the session's system prompt. The durable engine runs the prompt, so that tag never reached the child's pi session and an agent's `permission:` frontmatter was not applied; the parent's policy decided.
+- **Child sessions are announced on the subagent adapter channels** that pi-permission-system documents (`docs/subagent-integration.md`): `subagents:child:session-created` before the child's extensions bind, `subagents:child:bound` once they are up, `subagents:child:disposed` when the session goes, each with `sessionId` and (except `disposed`) `parentSessionId`. The permission extension's instance in the child then knows it runs in a subagent — it applies the agent's `permission:` frontmatter and forwards an `ask` to the parent's UI instead of denying it. A nested child names the top-level session as its parent, since that is the session with a UI. A listener that throws does not fail the spawn.
 
 ### Changed
 
