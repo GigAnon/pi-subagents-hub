@@ -610,23 +610,45 @@ describe("agent-runner final output capture", () => {
     setUncutPromptProviders(DEFAULT_UNCUT_PROMPT_PROVIDERS);
   });
 
-  it("suppresses AGENTS.md/CLAUDE.md/APPEND_SYSTEM.md for subagents", async () => {
-    const { session } = createSession("ISOLATED");
+  it("loads the project's context files for a replace-mode agent, but never APPEND_SYSTEM.md", async () => {
+    const { session } = createSession("CONTEXT");
     createAgentSession.mockResolvedValue({ session });
 
-    await runAgent(ctx, "Explore", "Say ISOLATED", { pi });
+    await runAgent(ctx, "Explore", "Say CONTEXT", { pi });
 
-    // noContextFiles skips AGENTS.md/CLAUDE.md at the loader source;
+    // A replace-mode agent reads AGENTS.md/CLAUDE.md like the main agent;
     // appendSystemPromptOverride suppresses APPEND_SYSTEM.md (no flag equivalent).
     expect(defaultResourceLoaderCtor).toHaveBeenCalledWith(
       expect.objectContaining({
-        noContextFiles: true,
+        noContextFiles: false,
         appendSystemPromptOverride: expect.any(Function),
       }),
     );
     // The override returns an empty list so any loaded sources are discarded.
     const ctorArgs = defaultResourceLoaderCtor.mock.calls[0][0];
     expect(ctorArgs.appendSystemPromptOverride(["would-be-loaded"])).toEqual([]);
+  });
+
+  it("skips the context files for an isolated agent and for append mode, which inherits them", async () => {
+    const { session } = createSession("NONE");
+    createAgentSession.mockResolvedValue({ session });
+
+    const agentConfig = vi.mocked(getAgentConfig).getMockImplementation();
+    const config = vi.mocked(getConfig).getMockImplementation();
+    if (!agentConfig || !config) throw new Error("agent-types mock lost its implementations");
+    try {
+      vi.mocked(getAgentConfig).mockImplementation((...args) => ({ ...agentConfig(...args), isolated: true }) as never);
+      await runAgent(ctx, "Explore", "go", { pi });
+      expect(defaultResourceLoaderCtor.mock.calls.at(-1)?.[0].noContextFiles).toBe(true);
+      vi.mocked(getAgentConfig).mockImplementation(agentConfig);
+
+      vi.mocked(getConfig).mockImplementation((...args) => ({ ...config(...args), promptMode: "append" }) as never);
+      await runAgent(ctx, "Explore", "go", { pi });
+      expect(defaultResourceLoaderCtor.mock.calls.at(-1)?.[0].noContextFiles).toBe(true);
+    } finally {
+      vi.mocked(getAgentConfig).mockImplementation(agentConfig);
+      vi.mocked(getConfig).mockImplementation(config);
+    }
   });
 
   it("resumeAgent also falls back to the final assistant message text", async () => {
