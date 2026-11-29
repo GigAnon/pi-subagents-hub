@@ -211,10 +211,20 @@ import {
 } from "../src/agent-runner.js";
 import { compileJsonSchema } from "../src/workflow/json-schema.js";
 
+/** The settings the latest durable harness was opened with. */
+function harnessSettings(): Record<string, unknown> {
+  return vi.mocked(Harness.open).mock.calls.at(-1)?.[1].settings as Record<string, unknown>;
+}
+
+/** The agent the latest durable run was opened with. */
+async function rootAgent(): Promise<Record<string, unknown>> {
+  const harness = await vi.mocked(Harness.open).mock.results.at(-1)?.value;
+  return harness.root.mock.calls[0][1].agent;
+}
+
 /** The instructions the latest durable run was opened with. */
 async function rootInstructions(): Promise<unknown> {
-  const harness = await vi.mocked(Harness.open).mock.results.at(-1)?.value;
-  return harness.root.mock.calls[0][1].agent.instructions;
+  return (await rootAgent()).instructions;
 }
 
 /** The most recent session built by `createSession` — read by `lastToolsPassed()`. */
@@ -597,6 +607,35 @@ describe("agent-runner final output capture", () => {
     await runAgent(ctx, "Explore", "go", { pi });
 
     expect(vi.mocked(createReadTool)).toHaveBeenCalledWith({ images: subagentImageProcessor });
+  });
+
+  it("compacts the child on Pi's compaction settings for its model, not pi-durable's defaults", async () => {
+    const { session } = createSession("OK");
+    const getCompactionSettings = vi.fn(() => ({ enabled: true, reserveTokens: 75000, keepRecentTokens: 20000 }));
+    Object.assign(session, { settingsManager: { getCompactionSettings } });
+    createAgentSession.mockResolvedValue({ session });
+    const model = { provider: "openjail-llm", id: "qwen3.8" };
+
+    await runAgent({ ...ctx, model }, "Explore", "go", { pi });
+
+    expect(getCompactionSettings).toHaveBeenCalledWith(model);
+    expect(harnessSettings()).toMatchObject({ compaction: { enabled: true, reserveTokens: 75000, keepRecentTokens: 20000 } });
+  });
+
+  it("leaves pi-durable's compaction defaults when Pi's settings cannot be read", async () => {
+    const { session } = createSession("OK");
+    Object.assign(session, {
+      settingsManager: {
+        getCompactionSettings: () => {
+          throw new Error("Invalid compaction.reserveTokens setting");
+        },
+      },
+    });
+    createAgentSession.mockResolvedValue({ session });
+
+    await runAgent(ctx, "Explore", "go", { pi });
+
+    expect(harnessSettings()).not.toHaveProperty("compaction");
   });
 
   it("runs the child on the prompt pi rendered for its session, which builds on the hub's", async () => {

@@ -20,6 +20,7 @@ import {
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import {
+  type CompactionSettings,
   type Conversation,
   type Cursor,
   createRegistry,
@@ -451,6 +452,24 @@ function orderCommittedToolResults(
 }
 
 /**
+ * Pi's compaction settings (`compaction` in settings.json, the model's `modelOverrides` entry first) for the durable
+ * run, which otherwise compacts on pi-durable's own defaults (16384 reserved): `reserveTokens` is the room a reply
+ * gets, and pi-ai's request cap leaves even less near the threshold. pi-durable's background compaction keeps its
+ * default lead. Nothing (pi-durable's defaults) when the settings cannot be read.
+ */
+function piCompactionFor(
+  session: AgentSession,
+  model: Parameters<AgentSession["settingsManager"]["getCompactionSettings"]>[0],
+): { compaction?: CompactionSettings } {
+  try {
+    const { enabled, reserveTokens, keepRecentTokens } = session.settingsManager.getCompactionSettings(model);
+    return { compaction: { enabled, reserveTokens, keepRecentTokens } };
+  } catch {
+    return {};
+  }
+}
+
+/**
  * What the durable engine gives the model as instructions: the prompt pi rendered
  * for the child session — the hub's prompt (its loader's override), then project
  * context, the skills list and the cwd — as pi's own engine would send it. The
@@ -828,7 +847,7 @@ async function executeDurableAgentPrompt(
       registry,
       // No host remains to restart queued inputs after this runner returns.
       // Settle them explicitly if a preceding run fails instead of hanging wait().
-      settings: { afterFailedRun: "withdraw" },
+      settings: { afterFailedRun: "withdraw", ...piCompactionFor(session, toolLoadout.model ?? ctx.model) },
       env: ({ cwd }) => new NodeExecutionEnv({ cwd: cwd ?? effectiveCwd }),
     },
     baseContext,
