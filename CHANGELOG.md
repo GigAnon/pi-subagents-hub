@@ -20,6 +20,11 @@ check the entries below for behaviour changes.
 
 - **Behavior change: a subagent's model gets the prompt pi rendered for its session.** The durable run was given only the prompt the hub builds, so on its first run a subagent had no skills list, no working-directory section and, for a `prompt_mode: replace` agent, none of the AGENTS.md / CLAUDE.md context files the session had loaded. The run now gets pi's render, and falls back to the hub's prompt when the render does not build on it (an extension replaced it) or cannot be read.
 
+### Fixed
+
+- **A nested `resume`, `get_subagent_result` or `steer_subagent` finds the child by a unique id prefix.** Only the exact 17-character id matched, so a model that dropped one character while copying it got "Nested agent not found or not owned by this parent" for a child still in memory. The lookup now also takes, among the calling agent's own children only, an id prefix of 8 or more characters that one child alone has; a prefix several children share is refused with a message asking for the full id.
+- **A nested `resume` reopens the child's saved conversation when its record is gone.** After a reload — or once the parent was itself reopened from disk — the id on the child's `Agent ID:` line named nothing and the resume failed. A child whose agent sets `persist_session` writes a session file naming its parent; the resume now finds it next to the parent's session by its full 17-character id, reopens it for that parent only, and takes the child's id back so the parent's transcript keeps naming it. ([#29](https://github.com/ahati/pi-subagents-hub/issues/29) — thanks [@GigAnon](https://github.com/GigAnon))
+
 ## [2026.12.241] - 2026-12-24
 
 ### Added
