@@ -31,7 +31,13 @@ const FLEET_KEY = "fleet";
 const MAX_AGENT_ROWS = 10;
 /** Re-render cadence so elapsed/token stats tick while agents run. */
 const TICK_MS = 200;
-/** How long a finished agent lingers in the list before it drops out. */
+/**
+ * Re-render cadence while nothing runs: finished agents can stay listed for
+ * hours (`fleetLingerSeconds`) and their rows do not change, so the bar only
+ * needs to notice a linger running out.
+ */
+const IDLE_TICK_MS = 30_000;
+/** How long a finished workflow run lingers in the list before it drops out (agents: `fleetLingerSeconds`). */
 const FINISHED_LINGER_MS = 4000;
 
 // Fleet-row format helpers moved to agent-widget (shared with the agent hub);
@@ -158,6 +164,8 @@ export class FleetList {
   private inputUnsub: (() => void) | undefined;
   private widgetRegistered = false;
   private timer: ReturnType<typeof setInterval> | undefined;
+  /** The cadence `timer` runs at: `TICK_MS` while anything runs, else `IDLE_TICK_MS`. */
+  private timerTick = TICK_MS;
 
   private enabled = true;
   /** Whether arrow keys currently navigate the list (vs. flow to the editor). */
@@ -273,7 +281,13 @@ export class FleetList {
 
   /** Ensure the re-render timer is running (called when an agent spawns). */
   ensureTimer(): void {
-    if (!this.timer) this.timer = setInterval(() => this.update(), TICK_MS);
+    const busy = this.manager.listAgents().some(a => a.status === "running" || a.status === "queued")
+      || this.workflows().some(run => run.status === "running");
+    const tick = busy ? TICK_MS : IDLE_TICK_MS;
+    if (this.timer && this.timerTick === tick) return;
+    if (this.timer) clearInterval(this.timer);
+    this.timerTick = tick;
+    this.timer = setInterval(() => this.update(), tick);
   }
 
   /**
@@ -429,7 +443,7 @@ export class FleetList {
       !a.workflowId && a.session && (
         a.status === "running" || a.status === "queued" || a.status === "paused"
         || pinned.has(a.id)
-        || (a.completedAt != null && now - a.completedAt < FINISHED_LINGER_MS)
+        || (a.completedAt != null && now - a.completedAt < this.manager.fleetLingerMs())
       )
     );
 

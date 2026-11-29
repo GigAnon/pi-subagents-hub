@@ -137,6 +137,7 @@ export function makeManager(records: unknown[]) {
     listTombstones: () => [],
     getRecord: (id: string) => records.find(r => (r as { id: string }).id === id),
     getMaxConcurrent: () => 4,
+    fleetLingerMs: () => 4000,
   } as any;
 }
 

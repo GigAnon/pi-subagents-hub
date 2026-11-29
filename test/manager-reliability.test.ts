@@ -268,6 +268,38 @@ describe("manager reliability regressions", () => {
     expect(manager.getRecord(b)).toBeUndefined();
   });
 
+  it("evicts a read record after evictAfterMinutes, and never with 0", async () => {
+    vi.mocked(runAgent).mockResolvedValue(outcome());
+    const id = manager.spawn(pi, ctx, "X", "go", { description: "go", isBackground: true });
+    const record = manager.getRecord(id)!;
+    await record.promise;
+    record.resultConsumed = true;
+
+    expect(manager.getEvictAfterMinutes()).toBe(10);
+    manager.setEvictAfterMinutes(30);
+    record.completedAt = Date.now() - 20 * 60_000;
+    (manager as any).cleanup();
+    expect(manager.getRecord(id)).toBe(record);
+
+    manager.setEvictAfterMinutes(0);
+    record.completedAt = 0;
+    (manager as any).cleanup();
+    expect(manager.getRecord(id)).toBe(record);
+
+    manager.setEvictAfterMinutes(15);
+    (manager as any).cleanup();
+    expect(manager.getRecord(id)).toBeUndefined();
+  });
+
+  it("reports the fleet linger in ms, unbounded for 0", () => {
+    expect(manager.getFleetLingerSeconds()).toBe(4);
+    expect(manager.fleetLingerMs()).toBe(4000);
+    manager.setFleetLingerSeconds(90);
+    expect(manager.fleetLingerMs()).toBe(90_000);
+    manager.setFleetLingerSeconds(0);
+    expect(manager.fleetLingerMs()).toBe(Number.POSITIVE_INFINITY);
+  });
+
   it("installs the foreground resume promise, consumes output, and rejects a concurrent resume", async () => {
     vi.mocked(runAgent).mockResolvedValueOnce(outcome());
     const id = manager.spawn(pi, ctx, "X", "go", { description: "go", isBackground: true });
