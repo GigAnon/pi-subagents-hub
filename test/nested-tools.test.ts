@@ -81,6 +81,7 @@ beforeEach(() => {
     spawnAndWait,
     awaitStartup: vi.fn(async () => {}),
     getRecord: (id: string) => records.get(id),
+    listAgents: () => [...records.values()],
     resume: vi.fn(),
   } as any;
 });
@@ -330,6 +331,51 @@ describe("child-safe nested Agent tools", () => {
       prompt: "Continue",
     })).isError).toBe(true);
     expect(manager.resume).not.toHaveBeenCalled();
+  });
+
+  describe("a child named by a unique id prefix", () => {
+    const child = (id: string, extra: Record<string, unknown> = {}) =>
+      records.set(id, { id, type: "scout", status: "completed", result: "done", parentAgentId: "parent-1", ...extra });
+
+    it("resumes the child whose id a dropped last character still names", async () => {
+      const [agent] = tools(["scout"]);
+      child("2e152674-61da-4c4");
+      child("9c6fd5cb-c253-4a4");
+
+      const byPrefix = await execute(agent, { resume: "2e152674-61da-4c", subagent_type: "scout", description: "c", prompt: "Continue" });
+      expect(byPrefix.content[0].text).not.toContain("not found");
+      expect(manager.resume).toHaveBeenLastCalledWith("2e152674-61da-4c4", "Continue", undefined, expect.anything());
+    });
+
+    it("refuses a prefix several children share, one under 8 characters, and another parent's child", async () => {
+      const [agent, getResult, steer] = tools(["scout"]);
+      child("2e152674-61da-4c4");
+      child("2e152674-61da-4c9");
+      child("ab12cd34-0000-000");
+      records.set("77d4f26a-25f3-434", { id: "77d4f26a-25f3-434", status: "running", parentAgentId: "other", session: { steer: vi.fn() } });
+
+      const shared = await execute(agent, { resume: "2e152674-61da", subagent_type: "scout", description: "c", prompt: "Continue" });
+      expect(shared.isError).toBe(true);
+      expect(shared.content[0].text).toContain("matches several nested agents");
+      expect((await execute(getResult, { agent_id: "ab12cd3" })).isError).toBe(true);
+      expect((await execute(getResult, { agent_id: "77d4f26a-25f3" })).isError).toBe(true);
+      expect((await execute(steer, { agent_id: "77d4f26a-25f3", message: "stop" })).isError).toBe(true);
+      expect(manager.resume).not.toHaveBeenCalled();
+    });
+
+    it("fetches and steers by prefix too", async () => {
+      const [, getResult, steer] = tools(["scout"]);
+      const steerFn = vi.fn(async () => {});
+      child("5ecaf50f-5b61-403", { result: "T11 done" });
+      child("b10c5cd1-e136-492", { status: "running", session: { steer: steerFn } });
+
+      const fetched = await execute(getResult, { agent_id: "5ecaf50f-5b61-40" });
+      expect(fetched.isError).toBe(false);
+      expect(fetched.content[0].text).toContain("T11 done");
+      const steered = await execute(steer, { agent_id: "b10c5cd1-e136", message: "wrap up" });
+      expect(steered.isError).toBe(false);
+      expect(steered.content[0].text).toContain("b10c5cd1-e136-492");
+    });
   });
 
   // #368 — a nested resume carries the caller's turn budget like a spawn does.

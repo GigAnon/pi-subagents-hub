@@ -17,6 +17,10 @@ check the entries below for behaviour changes.
 - **`generatedNames` setting (default `true`)**: whether an `Agent` call without `name` gets a generated Docker-style name (`bold-curie`). Off, the agent goes by the handle of its type (`reviewer`, `reviewer-2`) — every surface already falls back to it — and the result names that handle on its `Agent Name:` / `Agent:` line, so the model can still resume or steer it. In `subagents.json` and `/agents → Settings`, applied live.
 - **The `Agent` tool's details name the child's pi session**: `childSessionId`, and `childSessionFile` when the session is saved, in every progress update and result once the agent has a session. A client can then link the call to the session the agent runs in and nest it under the caller's, as opencode's task tool reports its child session — openchamber-pi-connector does.
 
+### Fixed
+
+- **A nested `resume`, `get_subagent_result` or `steer_subagent` finds the child by a unique id prefix.** Only the exact 17-character id matched, so a model that dropped one character while copying it got "Nested agent not found or not owned by this parent" for a child still in memory. The lookup now also takes, among the calling agent's own children only, an id prefix of 8 or more characters that one child alone has; a prefix several children share is refused with a message asking for the full id.
+
 ## [2026.12.111] - 2026-12-12
 
 ### Changed
