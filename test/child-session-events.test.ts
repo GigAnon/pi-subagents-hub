@@ -63,17 +63,45 @@ describe("AgentManager child-session lifecycle (#332)", () => {
     const id = await spawnAndSettle();
 
     expect(log).toEqual(["session-created", "bindExtensions", "bound"]);
-    expect(calls[0]).toEqual(["session-created", { id, sessionId: "child-1", parentSessionId: "root-1" }]);
-    expect(manager.getRecord(id)!.childSession).toEqual({ sessionId: "child-1", parentSessionId: "root-1" });
+    expect(calls[0]).toEqual(["session-created", { id, sessionId: "child-1", parentSessionId: "root-1", spawnerSessionId: "root-1" }]);
+    expect(manager.getRecord(id)!.childSession).toEqual({ sessionId: "child-1", parentSessionId: "root-1", spawnerSessionId: "root-1" });
   });
 
-  it("names the spawning context's session as the parent", async () => {
-    // A nested spawn passes its parent agent's own context, so the parent is that
-    // agent's session, not the main one.
+  it("names the spawning context's session when the spawn has no parent agent", async () => {
     runBinding(log, childSession(log, "grandchild"));
     await spawnAndSettle(spawnCtx("child-1"));
 
-    expect(calls[0][1]).toMatchObject({ sessionId: "grandchild", parentSessionId: "child-1" });
+    expect(calls[0][1]).toMatchObject({ sessionId: "grandchild", parentSessionId: "child-1", spawnerSessionId: "child-1" });
+  });
+
+  it("names the root session as a nested child's parent, at any depth", async () => {
+    const spawnChild = async (sessionId: string, spawnerSessionId: string, parentAgentId?: string) => {
+      runBinding(log, childSession(log, sessionId));
+      const id = manager.spawn({} as any, spawnCtx(spawnerSessionId), "general-purpose", "go", {
+        description: "d",
+        parentAgentId,
+      });
+      await manager.getRecord(id)!.promise;
+      return id;
+    };
+    const top = await spawnChild("top", "root-1");
+    const middle = await spawnChild("middle", "top", top);
+    await spawnChild("leaf", "middle", middle);
+
+    const announced = calls.filter(([event]) => event !== "disposed").map(([event, p]) => [event, p.sessionId, p.parentSessionId, p.spawnerSessionId]);
+    expect(announced).toEqual([
+      ["session-created", "top", "root-1", "root-1"],
+      ["bound", "top", "root-1", "root-1"],
+      ["session-created", "middle", "root-1", "top"],
+      ["bound", "middle", "root-1", "top"],
+      ["session-created", "leaf", "root-1", "middle"],
+      ["bound", "leaf", "root-1", "middle"],
+    ]);
+
+    await manager.dispose();
+    const disposed = calls.filter(([event]) => event === "disposed").map(([, p]) => [p.sessionId, p.parentSessionId]);
+    expect(disposed).toHaveLength(3);
+    expect(disposed).toEqual(expect.arrayContaining([["top", "root-1"], ["middle", "root-1"], ["leaf", "root-1"]]));
   });
 
   it("omits parentSessionId when the spawning context reports no session id", async () => {
@@ -82,6 +110,7 @@ describe("AgentManager child-session lifecycle (#332)", () => {
 
     expect(calls[0][1]).toEqual({ id: expect.any(String), sessionId: "child-1" });
     expect("parentSessionId" in calls[0][1]).toBe(false);
+    expect("spawnerSessionId" in calls[0][1]).toBe(false);
   });
 
   it("emits disposed once, after the session is disposed, when the record is removed", async () => {
@@ -94,7 +123,7 @@ describe("AgentManager child-session lifecycle (#332)", () => {
     await flush();
 
     expect(log).toEqual(["session-created", "bindExtensions", "bound", "dispose", "disposed"]);
-    expect(calls.at(-1)).toEqual(["disposed", { id, sessionId: "child-1", parentSessionId: "root-1" }]);
+    expect(calls.at(-1)).toEqual(["disposed", { id, sessionId: "child-1", parentSessionId: "root-1", spawnerSessionId: "root-1" }]);
   });
 
   it("emits disposed for every child before dispose() resolves", async () => {

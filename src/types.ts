@@ -14,8 +14,10 @@ export type ContextFile = NormalizedBuildSystemPromptOptions["contextFiles"][num
 /** A child session as `subagents:child:*` announces it (#332). */
 export interface ChildSessionIds {
   sessionId: string;
-  /** The session that spawned it: the main session, or a nested agent's own. */
+  /** The root session, the one with a UI — also for a nested agent, whose permission asks go there. */
   parentSessionId?: string;
+  /** The session that spawned it: the main session, or a nested agent's parent agent's own. */
+  spawnerSessionId?: string;
 }
 
 /** Agent type: any string name (built-in defaults or user-defined). */

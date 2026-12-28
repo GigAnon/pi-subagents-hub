@@ -516,8 +516,18 @@ export class AgentManager {
         const previous = this.disposing.get(sessionId);
         if (previous) this.childDisposed(previous.record);
         // The spawning session: the main one, or for a nested agent its parent agent's.
-        const parentSessionId = ctx.sessionManager?.getSessionId?.();
-        record.childSession = parentSessionId ? { sessionId, parentSessionId } : { sessionId };
+        const spawnerSessionId = ctx.sessionManager?.getSessionId?.();
+        // A permission extension forwards a child's `ask` to `parentSessionId`, which only a
+        // session with a UI can serve: a nested agent takes its parent's, already the root.
+        const owner = record.parentAgentId === undefined
+          ? undefined
+          : this.registry.agents.get(record.parentAgentId)?.childSession;
+        const parentSessionId = owner ? owner.parentSessionId : spawnerSessionId;
+        record.childSession = {
+          sessionId,
+          ...(parentSessionId && { parentSessionId }),
+          ...(spawnerSessionId && { spawnerSessionId }),
+        };
         this.onChildSession?.("session-created", record, record.childSession);
       },
       onSessionCreated: (session) => {
